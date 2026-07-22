@@ -1,39 +1,40 @@
-# Autocode Progress
+# 自动编码进度
 
-- Spec: `spec.md`
-- Status: in_progress
-- Updated: 2026-07-23 01:03 +08:00
+- 设计文档：`spec.md`
+- 状态：进行中
+- 更新时间：2026-07-23 01:13 +08:00
 
-## Checklist
+## 任务清单
 
-- [x] Stage 1: ReAct CLI, workspace isolation, file/grep/bash tools, and model provider
-- [ ] Stage 2: LangGraph planner, actor, verifier, retries, and structured state
-- [ ] Stage 3: Supervisor with searchAgent/codeAgent handoffs and web search
-- [ ] Stage 4: Layered memory, notepad, context monitor, and compression
-- [ ] Stage 5: Approval, checkpoint/resume, and trace infrastructure
-- [ ] Stage 6: Intent routing, sessions, and Textual TUI
+- [x] 阶段 1：ReAct CLI、工作区隔离、文件/搜索/Shell 工具和模型提供器
+- [ ] 阶段 2：LangGraph 规划器、执行器、验证器、重试机制和结构化状态
+- [ ] 阶段 3：Supervisor、searchAgent/codeAgent 交接和网络搜索
+- [ ] 阶段 4：分层记忆、记事本、上下文监控和压缩
+- [ ] 阶段 5：审批、检查点/恢复和链路追踪基础设施
+- [ ] 阶段 6：意图路由、会话和 Textual TUI
 
-## Current Run
+## 本次执行
 
-- Goal: Run Stage 1 end to end against the configured DeepSeek API.
-- Result: completed
-- Files: `.gitignore`, `src/nonoclaw/cli/app.py`, `tests/test_cli.py`, `progress.md`
-- Validation: DeepSeek created/read `hello.py` and ran `python hello.py` with `STAGE1_OK` and exit code 0; `uv run pytest -q --basetemp=.pytest-tmp` (7 passed)
-- Next: Implement Stage 2 LangGraph state and Plan -> Execute -> Verify workflow with tests first.
+- 目标：使用已配置的 DeepSeek API 端到端运行阶段 1。
+- 结果：已完成
+- 涉及文件：`.gitignore`、`src/nonoclaw/cli/app.py`、`tests/test_cli.py`、`progress.md`
+- 验证：DeepSeek 已创建并读取 `hello.py`，执行 `python hello.py` 后输出 `STAGE1_OK` 且退出码为 0；`uv run pytest -q --basetemp=.pytest-tmp`（7 项通过）
+- 下一步：先编写测试，再实现阶段 2 的 LangGraph 状态和“规划 -> 执行 -> 验证”工作流。
 
-## Decisions and Blockers
+## 决策与阻塞
 
-- Existing project files are untracked and predate this run; preserve them and commit only files used by this implementation.
-- Use the repository's documented `API_KEY`, `MODEL`, and `BASE_URL` names while also accepting standard OpenAI environment names.
-- Use `deepseek-v4-flash` for the local live test; `.env` is ignored and never committed.
-- No blockers.
+- 现有项目文件在本轮之前已处于未跟踪状态；保留这些文件，只提交本次实现涉及的文件。
+- 使用仓库文档中的 `API_KEY`、`MODEL` 和 `BASE_URL`，同时兼容标准 OpenAI 环境变量名。
+- 本地真实验证使用 `deepseek-v4-flash`；`.env` 已被忽略，绝不提交。
+- 当前无阻塞。
 
-## Run Log
+## 执行记录
 
-- 2026-07-23 00:44 +08:00 - Initialized progress from `spec.md`; selected Stage 1.
-- 2026-07-23 00:45 +08:00 - Added Stage 1 tests; confirmed the empty implementation failed import collection.
-- 2026-07-23 00:48 +08:00 - Implemented workspace tools, model provider, ReAct stream, and CLI; 6 tests passed.
-- 2026-07-23 00:49 +08:00 - Completed CLI, compile, and lock-file verification; Stage 2 is next.
-- 2026-07-23 01:01 +08:00 - Started live DeepSeek Stage 1 validation; protected `.env` and runtime workspaces from Git.
-- 2026-07-23 01:02 +08:00 - DeepSeek created `hello.py` and executed it successfully; found a Windows GBK failure on emoji output.
-- 2026-07-23 01:03 +08:00 - Added a Unicode console regression test and safe output handling; 7 tests and the live DeepSeek rerun passed.
+- 2026-07-23 00:44 +08:00 - 已根据 `spec.md` 初始化进度，并选择阶段 1。
+- 2026-07-23 00:45 +08:00 - 已添加阶段 1 测试，确认空实现会在导入收集阶段失败。
+- 2026-07-23 00:48 +08:00 - 已实现工作区工具、模型提供器、ReAct 事件流和 CLI；6 项测试通过。
+- 2026-07-23 00:49 +08:00 - CLI、字节码编译和锁文件检查均通过；下一步为阶段 2。
+- 2026-07-23 01:01 +08:00 - 已开始 DeepSeek 阶段 1 真实验证，并阻止 Git 跟踪 `.env` 和运行时工作区。
+- 2026-07-23 01:02 +08:00 - DeepSeek 已成功创建并执行 `hello.py`；发现 Windows GBK 无法输出 emoji 的问题。
+- 2026-07-23 01:03 +08:00 - 已添加 Unicode 控制台回归测试和安全输出处理；7 项测试及 DeepSeek 真实重跑均通过。
+- 2026-07-23 01:13 +08:00 - 已将进度文档及后续输出模板统一改为简体中文。

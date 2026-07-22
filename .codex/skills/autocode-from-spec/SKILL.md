@@ -1,6 +1,6 @@
 ---
 name: autocode-from-spec
-description: Implement a repository from its spec.md while maintaining a root-level progress.md, resuming unfinished work on every invocation, validating each completed item, and automatically committing the run to the local Git repository. Use when the user asks to autocode, continue implementation, or build a project according to spec.md with persistent progress tracking.
+description: Implement a repository from its spec.md while maintaining a Chinese-language root-level progress.md, resuming unfinished work on every invocation, validating each completed item, and automatically committing the run to the local Git repository. Use when the user asks to autocode, continue implementation, or build a project according to spec.md with persistent progress tracking.
 ---
 
 # Autocode From Spec
@@ -27,40 +27,44 @@ The current user request and repository instructions take precedence when they
 conflict with `spec.md`. Ask before proceeding when the conflict changes
 behavior or scope. Never edit `spec.md` unless the user explicitly requests it.
 
+Write all human-readable content in `progress.md` in Simplified Chinese. Keep
+code identifiers, paths, commands, and literal output unchanged.
+
 ## 2. Initialize Progress
 
 Create `progress.md` in the same repository root as `spec.md`:
 
 ```markdown
-# Autocode Progress
+# 自动编码进度
 
-- Spec: `spec.md`
-- Status: in_progress
-- Updated: YYYY-MM-DD HH:MM TZ
+- 设计文档：`spec.md`
+- 状态：进行中
+- 更新时间：YYYY-MM-DD HH:MM TZ
 
-## Checklist
+## 任务清单
 
-- [ ] Requirement or verifiable implementation unit
+- [ ] 需求或可验证的实现单元
 
-## Current Run
+## 本次执行
 
-- Goal: First unfinished checklist item
-- Result: pending
-- Files: none
-- Validation: not run
-- Next: First concrete action
+- 目标：第一个未完成的任务项
+- 结果：待处理
+- 涉及文件：无
+- 验证：尚未运行
+- 下一步：第一个具体操作
 
-## Decisions and Blockers
+## 决策与阻塞
 
-- None.
+- 无。
 
-## Run Log
+## 执行记录
 
-- YYYY-MM-DD HH:MM TZ - Initialized progress from `spec.md`.
+- YYYY-MM-DD HH:MM TZ - 已根据 `spec.md` 初始化进度。
 ```
 
-Keep this file concise. Preserve completed items and prior run-log entries. If
-the spec changes, reconcile the checklist without deleting history.
+Keep this file concise and in Simplified Chinese. Preserve completed items and
+prior run-log entries. If the spec changes, reconcile the checklist without
+deleting history.
 
 ## 3. Resume and Implement
 
@@ -73,9 +77,9 @@ the spec changes, reconcile the checklist without deleting history.
    only after the current item is verified or recorded as blocked.
 5. After each unit, update `progress.md` immediately:
    - Check the item only when its acceptance behavior is verified.
-   - Record the result, changed files, exact validation commands and outcomes.
-   - Record decisions or blockers and the next unfinished item.
-   - Append a timestamped run-log entry.
+   - Record the result, changed files, exact validation commands and outcomes in Chinese.
+   - Record decisions or blockers and the next unfinished item in Chinese.
+   - Append a timestamped Chinese run-log entry.
 6. Set the overall status to `complete` only when every spec requirement is
    implemented and verified. Otherwise use `in_progress` or `blocked`.
 

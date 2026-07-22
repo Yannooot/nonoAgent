@@ -31,19 +31,43 @@ def main(
     ] = None,
     max_loops: Annotated[
         int,
-        typer.Option("--max-loops", min=1, help="Maximum ReAct iterations."),
+        typer.Option("--max-loops", min=1, help="Maximum Actor iterations per attempt."),
     ] = 10,
+    max_attempts: Annotated[
+        int,
+        typer.Option("--max-attempts", min=1, help="Maximum verification attempts."),
+    ] = 3,
 ) -> None:
     active_workspace = workspace.resolve() if workspace else create_default_workspace()
     _echo(f"Workspace: {active_workspace}")
     succeeded = True
     try:
-        for event in stream_agent_events(task, workspace=active_workspace, max_loops=max_loops):
+        for event in stream_agent_events(
+            task,
+            workspace=active_workspace,
+            max_loops=max_loops,
+            max_attempts=max_attempts,
+        ):
             event_type = event["type"]
-            if event_type == "tool_call":
+            if event_type == "planner":
+                _echo(f"Planner: {event['content']}")
+            elif event_type == "actor":
+                _echo(f"Actor: {event['content']}")
+            elif event_type == "tool_call":
                 _echo(f"Tool call: {event['name']} {json.dumps(event['args'], ensure_ascii=False)}")
             elif event_type == "tool_result":
                 _echo(f"Tool result: {event['name']} {json.dumps(event['result'], ensure_ascii=False)}")
+            elif event_type == "verification_command":
+                _echo(
+                    "Verification command: "
+                    + json.dumps(event["result"], ensure_ascii=False)
+                )
+            elif event_type == "verifier":
+                status = "PASS" if event["passed"] else "FAIL"
+                _echo(
+                    f"Verifier [attempt {event['attempts']}]: "
+                    f"{status} - {event['content']}"
+                )
             elif event_type == "final_answer":
                 _echo(event["content"])
                 succeeded = bool(event.get("ok", True))

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from langchain_core.tools import StructuredTool
 
 from nonoclaw.core.state import RuntimeState
@@ -57,3 +59,32 @@ def build_tools(state: RuntimeState) -> list[StructuredTool]:
             description="Run a non-interactive shell command from the workspace.",
         ),
     ]
+
+
+def build_read_only_tools(
+    state: RuntimeState,
+    *,
+    allowed_commands: Sequence[str] = (),
+) -> list[StructuredTool]:
+    tools = build_tools(state)
+    read_and_grep = [tool for tool in tools if tool.name in {"FileReadTool", "GrepTool"}]
+    allowed = {command.strip() for command in allowed_commands}
+
+    def verified_bash(command: str, timeout_seconds: float | None = None) -> dict:
+        if command.strip() not in allowed:
+            return {
+                "ok": False,
+                "command": command,
+                "error": "command is not in verification_commands",
+                "timed_out": False,
+            }
+        return run_bash(state, command, timeout_seconds)
+
+    read_and_grep.append(
+        StructuredTool.from_function(
+            verified_bash,
+            name="BashTool",
+            description="Re-run an exact command from verification_commands only.",
+        )
+    )
+    return read_and_grep

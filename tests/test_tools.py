@@ -8,7 +8,8 @@ from nonoclaw.core.state import RuntimeState
 from nonoclaw.tools.bash_tool import run_bash
 from nonoclaw.tools.file_tools import edit_file, read_file, write_file
 from nonoclaw.tools.grep_tool import grep
-from nonoclaw.tools.registry import build_tools
+from nonoclaw.tools.registry import build_read_only_tools, build_tools
+from nonoclaw.tools.todo_tools import build_todo_update_tool
 
 
 def test_file_tools_are_scoped_and_edit_unique_text(tmp_path: Path) -> None:
@@ -78,3 +79,37 @@ def test_registry_exposes_stage_one_tools(tmp_path: Path) -> None:
         "GrepTool",
         "BashTool",
     ]
+
+
+def test_todo_update_tool_changes_one_known_todo() -> None:
+    todos = [
+        {"id": "todo-1", "content": "write tests", "status": "pending", "note": ""}
+    ]
+    tool = build_todo_update_tool(todos)
+
+    result = tool.invoke(
+        {"todo_id": "todo-1", "status": "completed", "note": "pytest passed"}
+    )
+
+    assert result["ok"] is True
+    assert todos[0]["status"] == "completed"
+    assert todos[0]["note"] == "pytest passed"
+    assert tool.invoke({"todo_id": "missing", "status": "completed"})["ok"] is False
+
+
+def test_verifier_bash_rejects_commands_outside_plan(tmp_path: Path) -> None:
+    command = subprocess.list2cmdline([sys.executable, "-c", "print('allowed')"])
+    tools = build_read_only_tools(RuntimeState(tmp_path), allowed_commands=[command])
+    bash = next(tool for tool in tools if tool.name == "BashTool")
+
+    allowed = bash.invoke({"command": command})
+    rejected = bash.invoke({"command": "dir /s"})
+
+    assert allowed["ok"] is True
+    assert allowed["stdout"].strip() == "allowed"
+    assert rejected == {
+        "ok": False,
+        "command": "dir /s",
+        "error": "command is not in verification_commands",
+        "timed_out": False,
+    }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spec Autocode"
+  short_description: "Implement spec.md with tracked progress"
+  default_prompt: "Use $autocode-from-spec to implement this repository's spec.md, maintain progress.md, verify changes, and commit the run."

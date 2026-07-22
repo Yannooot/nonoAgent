@@ -55,6 +55,12 @@ def test_bash_runs_in_workspace_and_times_out(tmp_path: Path) -> None:
     assert result["ok"] is True
     assert result["stdout"].strip() == tmp_path.name
 
+    encoding_command = subprocess.list2cmdline(
+        [sys.executable, "-c", "import os; print(os.environ.get('PYTHONIOENCODING'))"]
+    )
+    encoding_result = run_bash(state, encoding_command, timeout_seconds=5)
+    assert encoding_result["stdout"].strip() == "utf-8"
+
     sleep_command = subprocess.list2cmdline(
         [sys.executable, "-c", "import time; time.sleep(1)"]
     )

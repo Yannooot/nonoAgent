@@ -36,6 +36,7 @@ def main(
 ) -> None:
     active_workspace = workspace.resolve() if workspace else create_default_workspace()
     _echo(f"Workspace: {active_workspace}")
+    succeeded = True
     try:
         for event in stream_agent_events(task, workspace=active_workspace, max_loops=max_loops):
             event_type = event["type"]
@@ -45,6 +46,9 @@ def main(
                 _echo(f"Tool result: {event['name']} {json.dumps(event['result'], ensure_ascii=False)}")
             elif event_type == "final_answer":
                 _echo(event["content"])
+                succeeded = bool(event.get("ok", True))
     except Exception as exc:
         _echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
+    if not succeeded:
+        raise typer.Exit(code=1)

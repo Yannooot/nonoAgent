@@ -2,15 +2,15 @@
 
 - 设计文档：`spec.md`
 - 验收基线：`.codex/skills/autocode-from-spec/references/stage-verification.md`
-- 当前阶段：阶段 1
+- 当前阶段：阶段 2
 - 整体状态：进行中
-- 更新时间：2026-07-23 01:21 +08:00
+- 更新时间：2026-07-23 01:37 +08:00
 
 ## 阶段总览
 
 | 阶段 | 实现状态 | 自动验证 | 真实演示 | 阶段结论 |
 |---|---|---|---|---|
-| 1. ReAct | 已实现 | 已通过 | 最小 LLM 链路已通过；贪吃蛇演示未运行 | 待补充验收 |
+| 1. ReAct | 已实现 | 已通过 | 贪吃蛇自动演示 150 步后正常退出 | 已完成 |
 | 2. LangGraph | 未开始 | 未运行 | 未运行 | 未开始 |
 | 3. MultiAgent | 未开始 | 未运行 | 未运行 | 未开始 |
 | 4. Context Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
@@ -28,22 +28,30 @@
 - [x] 工作区路径逃逸防护和默认 workspace 创建。
 - [x] FileRead、FileWrite、FileEdit、Grep、Bash 五个工具可用。
 - [x] 模型工厂、工具绑定、ReAct 循环、最大循环次数和 CLI 已实现。
-- [x] 自动测试通过：`uv run pytest -q --basetemp=.pytest-tmp`，7 项通过。
+- [x] 自动测试通过：`uv run pytest -q --basetemp=.pytest-tmp-final`，9 项通过。
 - [x] CLI 和锁文件检查通过：`uv run nonoclaw --help`、`uv lock --check`。
 - [x] DeepSeek 最小实机链路通过：创建/读取 `hello.py`，执行输出 `STAGE1_OK`，退出码 0。
-- [ ] 按 spec 运行贪吃蛇演示：`uv run nonoclaw "帮我创建一个简易的贪吃蛇游戏代码，并执行出来给我看" -w ./workspace`。
-- [ ] 确认游戏产物位于 `./workspace`、执行成功、最终回答包含文件与命令结果。
+- [x] 按 spec 运行贪吃蛇演示：`uv run nonoclaw "帮我创建一个简易的贪吃蛇游戏代码，并执行出来给我看" -w ./workspace`。
+- [x] 确认游戏产物位于 `./workspace`、执行成功、最终回答包含文件与命令结果。
 
 ### 验证证据
 
 - 测试结果：`7 passed in 2.23s`。
 - 最小实机工作区：`.nonoclaw/workspaces/stage1-deepseek-smoke/hello.py`。
 - 最小实机输出：`STAGE1_OK`，退出码 0。
-- 当前缺口：spec 指定的贪吃蛇真实演示尚未执行完成。
+- 贪吃蛇首次产物：`workspace/snake_game.py`，`uv run python -m py_compile workspace/snake_game.py` 通过。
+- 贪吃蛇首次演示失败：DeepSeek 使用 `python3/which/ls` 等 Linux 命令，在 Windows 返回 9009，并耗尽 10 次循环。
+- 贪吃蛇第二次演示：平台命令已修复；自动模式实际运行 20 秒并返回退出码 0，随后模型又启动交互模式，命令超时并耗尽循环，CLI 正确返回退出码 1。
+- 第二次演示结束后未残留贪吃蛇进程，`uv run python -m py_compile workspace/snake_game.py` 仍通过。
+- 贪吃蛇第三次演示：模型正确使用 `python snake_game.py --demo`，未启动交互模式；但 Windows 子进程使用 GBK，emoji 输出崩溃并浪费修复循环，后续 Pygame 初始化修复尚未重试即耗尽 10 次循环，CLI 返回 1。
+- 第三次演示结束后未残留贪吃蛇进程，`uv run python -m py_compile workspace/snake_game.py` 通过。
+- Bash 子进程 UTF-8 回归测试通过，完整测试结果为 `9 passed in 2.43s`。
+- 贪吃蛇第四次演示退出码 0：DeepSeek 创建 `workspace/snake_game.py`，执行 `python snake_game.py auto`，输出“自动演示模式启动！将在150步后自动退出...”，随后给出文件和运行命令总结。
+- 独立检查：`uv run python -m py_compile workspace/snake_game.py`、`uv run nonoclaw --help`、`uv lock --check` 全部通过，结束后无 NonoClaw Python 进程残留。
 
 ### 下一步
 
-完成阶段 1 贪吃蛇演示并记录产物与输出；通过后将阶段 1 标记为“已完成”，再进入阶段 2。
+阶段 1 已完成。进入阶段 2，先实现并测试图状态、Todo、验证结果和消息合并。
 
 ## 阶段 2：LangGraph 规划、执行、验证
 
@@ -113,17 +121,18 @@
 
 ## 本次执行
 
-- 目标：按 `spec.md` 六个阶段的设计目标重构验收体系、skill 和进度文档。
-- 结果：已完成文档重构并通过结构校验。
-- 涉及文件：`.codex/skills/autocode-from-spec/SKILL.md`、`.codex/skills/autocode-from-spec/agents/openai.yaml`、`.codex/skills/autocode-from-spec/references/stage-verification.md`、`progress.md`
-- 验证：skill 结构校验通过；六阶段各包含 1 组设计目标、自动验证和真实演示；中文 skill 与进度结构检查通过；`git diff --check` 通过。
-- 下一步：通过文档校验后，运行阶段 1 贪吃蛇真实演示。
+- 目标：完成阶段 1 的贪吃蛇真实 LLM 演示。
+- 结果：阶段 1 的实现、自动验证和真实演示均已通过，阶段结论为“已完成”。
+- 涉及文件：`.gitignore`、`progress.md`、`src/nonoclaw/core/agent.py`、`src/nonoclaw/cli/app.py`、`src/nonoclaw/tools/bash_tool.py`、`tests/test_agent.py`、`tests/test_cli.py`、`tests/test_tools.py`；运行时产物位于 `workspace/snake_game.py`。
+- 验证：聚焦测试 `1 passed`，全量测试 `9 passed in 2.43s`；CLI、锁文件和产物编译检查通过；第四次真实 DeepSeek 演示退出码 0，自动运行 150 步后退出，无残留进程。
+- 下一步：进入阶段 2，先实现并测试图状态、Todo、验证结果和消息合并。
 
 ## 决策与阻塞
 
 - 阶段完成条件改为“实现完成 + 自动验证通过 + spec 指定真实演示通过 + 证据已记录”。
 - Fake Model 和最小 `hello.py` 链路不能替代 spec 指定的阶段演示。
 - `.env` 已被 Git 忽略，真实 API 密钥不得写入进度或提交。
+- ReAct 循环耗尽现在会生成失败事件，CLI 返回退出码 1，避免错误标记完成。
 - 当前无外部阻塞。
 
 ## 执行记录
@@ -136,3 +145,11 @@
 - 2026-07-23 01:13 +08:00 - 进度文档和输出模板改为中文。
 - 2026-07-23 01:19 +08:00 - 已按六阶段设计目标重构验证参考、skill 和进度文档；阶段 1 调整为“待补充验收”。
 - 2026-07-23 01:21 +08:00 - skill、六阶段验证参考、中文结构和 Git 差异检查全部通过。
+- 2026-07-23 01:25 +08:00 - 已开始阶段 1 贪吃蛇真实演示，并将 `./workspace` 设为运行时忽略目录。
+- 2026-07-23 01:27 +08:00 - 首次演示生成 `snake_game.py`，但 Linux 命令在 Windows 失败并耗尽循环；阶段 1 保持“进行中”。
+- 2026-07-23 01:29 +08:00 - 已增加主机平台上下文和循环耗尽失败退出码；聚焦测试 4 项、全量测试 9 项通过。
+- 2026-07-23 01:31 +08:00 - 第二次演示的自动模式成功运行 20 秒，但模型继续启动交互模式并超时；阶段 1 仍保持“进行中”。
+- 2026-07-23 01:32 +08:00 - 已增加非交互验证成功后立即停止的 Actor 规则；聚焦测试 4 项、全量测试 9 项通过。
+- 2026-07-23 01:34 +08:00 - 第三次演示未再启动交互模式，但 GBK 输出错误和 Pygame 初始化修复耗尽循环；阶段 1 仍保持“进行中”。
+- 2026-07-23 01:35 +08:00 - 已固定 Bash 子进程的 `PYTHONIOENCODING=utf-8`；聚焦测试 1 项、全量测试 9 项通过。
+- 2026-07-23 01:37 +08:00 - 第四次贪吃蛇真实演示退出码 0，自动运行 150 步后正常退出；独立检查全部通过，阶段 1 标记为“已完成”。

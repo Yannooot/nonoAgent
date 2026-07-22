@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -22,6 +25,9 @@ Rules:
 - Use FileEditTool for focused edits.
 - Use BashTool to run commands and test results.
 - BashTool already runs inside the workspace. Use relative paths, never "cd /workspace".
+- For GUI or interactive tasks, run a non-interactive demo or check that exits by itself.
+- After a non-interactive demo or check succeeds, do not launch the interactive or GUI program; summarize the successful check and stop.
+- Never launch background processes for verification.
 - End with a concise summary of files changed and commands run.
 """
 
@@ -37,6 +43,23 @@ def _json_result(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def _task_with_runtime_context(task: str) -> str:
+    shell = os.getenv("COMSPEC") or os.getenv("SHELL") or "unknown"
+    return f"""{task}
+
+Runtime environment:
+- Host platform: {platform.system()}
+- Host shell: {shell}
+- Python executable: {sys.executable}
+
+Command rules:
+- Use commands supported by the host platform and shell shown above.
+- Use `python` for Python commands on Windows; do not assume `python3`, POSIX paths, or Unix utilities exist.
+- For GUI or interactive programs, add and run a non-interactive demo or check that exits by itself.
+- Do not launch background processes for verification.
+"""
+
+
 def stream_agent_events(
     task: str,
     *,
@@ -49,8 +72,12 @@ def stream_agent_events(
     tools = build_tools(runtime)
     tools_by_name = {tool.name: tool for tool in tools}
     actor = create_model().bind_tools(tools)
-    messages = [SystemMessage(content=ACTOR_PROMPT), HumanMessage(content=task)]
+    messages = [
+        SystemMessage(content=ACTOR_PROMPT),
+        HumanMessage(content=_task_with_runtime_context(task)),
+    ]
     final_content = ""
+    completed = False
 
     for _ in range(max_loops):
         response = actor.invoke(messages)
@@ -58,6 +85,7 @@ def stream_agent_events(
         final_content = _message_content(response)
         yield {"type": "ai_message", "content": final_content}
         if not response.tool_calls:
+            completed = True
             break
 
         for call in response.tool_calls:
@@ -80,7 +108,13 @@ def stream_agent_events(
                 )
             )
             yield {"type": "tool_result", "name": name, "result": result}
-    else:
-        final_content = final_content or f"Stopped after {max_loops} tool loops."
+    if not completed:
+        yield {
+            "type": "final_answer",
+            "content": f"Stopped after reaching max_loops={max_loops}.",
+            "ok": False,
+            "reason": "max_loops_exhausted",
+        }
+        return
 
-    yield {"type": "final_answer", "content": final_content}
+    yield {"type": "final_answer", "content": final_content, "ok": True}

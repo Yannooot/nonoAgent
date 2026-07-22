@@ -32,6 +32,7 @@ def run_bash(
         completed = subprocess.run(
             command,
             cwd=state.workspace,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             shell=True,
             capture_output=True,
             text=True,

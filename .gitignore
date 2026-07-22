@@ -1,6 +1,7 @@
 .venv/
-.pytest-tmp/
+.pytest-tmp*/
 .env
 .nonoclaw/
+/workspace/
 __pycache__/
 *.py[cod]

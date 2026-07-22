@@ -1,40 +1,138 @@
 # 自动编码进度
 
 - 设计文档：`spec.md`
-- 状态：进行中
-- 更新时间：2026-07-23 01:13 +08:00
+- 验收基线：`.codex/skills/autocode-from-spec/references/stage-verification.md`
+- 当前阶段：阶段 1
+- 整体状态：进行中
+- 更新时间：2026-07-23 01:21 +08:00
 
-## 任务清单
+## 阶段总览
 
-- [x] 阶段 1：ReAct CLI、工作区隔离、文件/搜索/Shell 工具和模型提供器
-- [ ] 阶段 2：LangGraph 规划器、执行器、验证器、重试机制和结构化状态
-- [ ] 阶段 3：Supervisor、searchAgent/codeAgent 交接和网络搜索
-- [ ] 阶段 4：分层记忆、记事本、上下文监控和压缩
-- [ ] 阶段 5：审批、检查点/恢复和链路追踪基础设施
-- [ ] 阶段 6：意图路由、会话和 Textual TUI
+| 阶段 | 实现状态 | 自动验证 | 真实演示 | 阶段结论 |
+|---|---|---|---|---|
+| 1. ReAct | 已实现 | 已通过 | 最小 LLM 链路已通过；贪吃蛇演示未运行 | 待补充验收 |
+| 2. LangGraph | 未开始 | 未运行 | 未运行 | 未开始 |
+| 3. MultiAgent | 未开始 | 未运行 | 未运行 | 未开始 |
+| 4. Context Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
+| 5. Harness Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
+| 6. Claw TUI | 未开始 | 未运行 | 未运行 | 未开始 |
+
+## 阶段 1：ReAct 基础功能
+
+### 设计目标
+
+让真实 LLM 通过 ReAct 循环在隔离工作区创建文件、执行命令，并根据工具结果给出最终回答。
+
+### 验收清单
+
+- [x] 工作区路径逃逸防护和默认 workspace 创建。
+- [x] FileRead、FileWrite、FileEdit、Grep、Bash 五个工具可用。
+- [x] 模型工厂、工具绑定、ReAct 循环、最大循环次数和 CLI 已实现。
+- [x] 自动测试通过：`uv run pytest -q --basetemp=.pytest-tmp`，7 项通过。
+- [x] CLI 和锁文件检查通过：`uv run nonoclaw --help`、`uv lock --check`。
+- [x] DeepSeek 最小实机链路通过：创建/读取 `hello.py`，执行输出 `STAGE1_OK`，退出码 0。
+- [ ] 按 spec 运行贪吃蛇演示：`uv run nonoclaw "帮我创建一个简易的贪吃蛇游戏代码，并执行出来给我看" -w ./workspace`。
+- [ ] 确认游戏产物位于 `./workspace`、执行成功、最终回答包含文件与命令结果。
+
+### 验证证据
+
+- 测试结果：`7 passed in 2.23s`。
+- 最小实机工作区：`.nonoclaw/workspaces/stage1-deepseek-smoke/hello.py`。
+- 最小实机输出：`STAGE1_OK`，退出码 0。
+- 当前缺口：spec 指定的贪吃蛇真实演示尚未执行完成。
+
+### 下一步
+
+完成阶段 1 贪吃蛇演示并记录产物与输出；通过后将阶段 1 标记为“已完成”，再进入阶段 2。
+
+## 阶段 2：LangGraph 规划、执行、验证
+
+### 设计目标
+
+实现 `Planner -> Actor -> Verifier` 图，支持结构化计划、验收标准、失败重试和最终结论。
+
+### 验收清单
+
+- [ ] 图状态、Todo、验证结果和消息合并已实现并测试。
+- [ ] planner、actor、verifier、final 节点和条件路由已实现并测试。
+- [ ] 只读验证、失败重试和 `max_attempts` 上限已验证。
+- [ ] Fake Model 完整图集成测试通过。
+- [ ] Game of Life TDD 真实演示通过。
+
+## 阶段 3：MultiAgent 专家协作
+
+### 设计目标
+
+由 Planner 调度 searchAgent 和 codeAgent，通过 Handoff 完成搜索、实现和验证。
+
+### 验收清单
+
+- [ ] WebSearch、两个专家 Agent、Supervisor 工具和状态结构已实现。
+- [ ] 工具权限边界、Handoff、来源去重和 TODO 更新测试通过。
+- [ ] 真实 Tavily 搜索成功。
+- [ ] 阿米娅 HTML 演示通过，文件含至少两个有效来源链接。
+
+## 阶段 4：Context Engineering
+
+### 设计目标
+
+用分层 Memory、Notepad、上下文监控和压缩支持长程任务连续执行。
+
+### 验收清单
+
+- [ ] 三层 Memory、Notepad 和 History Summary 已实现。
+- [ ] token 估算、监控、压缩、fallback 和路由测试通过。
+- [ ] 低阈值真实任务触发至少一次压缩。
+- [ ] 压缩后能继续任务，持久文件和关键上下文均保留。
+
+## 阶段 5：Harness Engineering
+
+### 设计目标
+
+实现人工审批、Checkpoint 恢复和 Trace 追踪，保证执行安全、可恢复、可观察。
+
+### 验收清单
+
+- [ ] 风险分类及 `inline/auto/deny` 三模式测试通过。
+- [ ] `light/strict/off` Checkpoint、保存和恢复测试通过。
+- [ ] Trace 三个文件及统计测试通过。
+- [ ] 真实审批、中断、恢复和 Trace 演示通过。
+
+## 阶段 6：Claw TUI 与多轮会话
+
+### 设计目标
+
+实现聊天/工作流路由、多轮 Session 和可视化 Textual TUI。
+
+### 验收清单
+
+- [ ] Intent Router 阈值、回退和入口图测试通过。
+- [ ] Session 持久化、上下文截断和多轮流测试通过。
+- [ ] TUI 事件渲染和审批交互的 Pilot 测试通过。
+- [ ] 聊天、编码、上下文续接和审批的真实 TUI 演示通过。
 
 ## 本次执行
 
-- 目标：使用已配置的 DeepSeek API 端到端运行阶段 1。
-- 结果：已完成
-- 涉及文件：`.gitignore`、`src/nonoclaw/cli/app.py`、`tests/test_cli.py`、`progress.md`
-- 验证：DeepSeek 已创建并读取 `hello.py`，执行 `python hello.py` 后输出 `STAGE1_OK` 且退出码为 0；`uv run pytest -q --basetemp=.pytest-tmp`（7 项通过）
-- 下一步：先编写测试，再实现阶段 2 的 LangGraph 状态和“规划 -> 执行 -> 验证”工作流。
+- 目标：按 `spec.md` 六个阶段的设计目标重构验收体系、skill 和进度文档。
+- 结果：已完成文档重构并通过结构校验。
+- 涉及文件：`.codex/skills/autocode-from-spec/SKILL.md`、`.codex/skills/autocode-from-spec/agents/openai.yaml`、`.codex/skills/autocode-from-spec/references/stage-verification.md`、`progress.md`
+- 验证：skill 结构校验通过；六阶段各包含 1 组设计目标、自动验证和真实演示；中文 skill 与进度结构检查通过；`git diff --check` 通过。
+- 下一步：通过文档校验后，运行阶段 1 贪吃蛇真实演示。
 
 ## 决策与阻塞
 
-- 现有项目文件在本轮之前已处于未跟踪状态；保留这些文件，只提交本次实现涉及的文件。
-- 使用仓库文档中的 `API_KEY`、`MODEL` 和 `BASE_URL`，同时兼容标准 OpenAI 环境变量名。
-- 本地真实验证使用 `deepseek-v4-flash`；`.env` 已被忽略，绝不提交。
-- 当前无阻塞。
+- 阶段完成条件改为“实现完成 + 自动验证通过 + spec 指定真实演示通过 + 证据已记录”。
+- Fake Model 和最小 `hello.py` 链路不能替代 spec 指定的阶段演示。
+- `.env` 已被 Git 忽略，真实 API 密钥不得写入进度或提交。
+- 当前无外部阻塞。
 
 ## 执行记录
 
-- 2026-07-23 00:44 +08:00 - 已根据 `spec.md` 初始化进度，并选择阶段 1。
-- 2026-07-23 00:45 +08:00 - 已添加阶段 1 测试，确认空实现会在导入收集阶段失败。
-- 2026-07-23 00:48 +08:00 - 已实现工作区工具、模型提供器、ReAct 事件流和 CLI；6 项测试通过。
-- 2026-07-23 00:49 +08:00 - CLI、字节码编译和锁文件检查均通过；下一步为阶段 2。
-- 2026-07-23 01:01 +08:00 - 已开始 DeepSeek 阶段 1 真实验证，并阻止 Git 跟踪 `.env` 和运行时工作区。
-- 2026-07-23 01:02 +08:00 - DeepSeek 已成功创建并执行 `hello.py`；发现 Windows GBK 无法输出 emoji 的问题。
-- 2026-07-23 01:03 +08:00 - 已添加 Unicode 控制台回归测试和安全输出处理；7 项测试及 DeepSeek 真实重跑均通过。
-- 2026-07-23 01:13 +08:00 - 已将进度文档及后续输出模板统一改为简体中文。
+- 2026-07-23 00:44 +08:00 - 已根据 `spec.md` 初始化进度，并开始阶段 1。
+- 2026-07-23 00:48 +08:00 - 已实现阶段 1 基础能力，6 项测试通过。
+- 2026-07-23 00:49 +08:00 - CLI、字节码编译和锁文件检查通过。
+- 2026-07-23 01:02 +08:00 - DeepSeek 已完成最小文件创建和 Bash 执行；发现 Windows GBK 输出问题。
+- 2026-07-23 01:03 +08:00 - Unicode 输出修复完成，7 项测试和最小实机重跑通过。
+- 2026-07-23 01:13 +08:00 - 进度文档和输出模板改为中文。
+- 2026-07-23 01:19 +08:00 - 已按六阶段设计目标重构验证参考、skill 和进度文档；阶段 1 调整为“待补充验收”。
+- 2026-07-23 01:21 +08:00 - skill、六阶段验证参考、中文结构和 Git 差异检查全部通过。

@@ -1,110 +1,81 @@
 ---
 name: autocode-from-spec
-description: Implement a repository from its spec.md while maintaining a Chinese-language root-level progress.md, resuming unfinished work on every invocation, validating each completed item, and automatically committing the run to the local Git repository. Use when the user asks to autocode, continue implementation, or build a project according to spec.md with persistent progress tracking.
+description: 按仓库中的 spec.md 分阶段自动实现代码，维护根目录中文 progress.md，在每次执行时从未完成验收项继续，完成自动测试和阶段实机演示后再标记完成，并自动提交本轮改动。适用于用户要求按 spec.md 自动编码、继续下一阶段、补充阶段验收或持续记录实现进度的场景。
 ---
 
-# Autocode From Spec
+# 按规格自动编码
 
-Follow this workflow in order. Treat `spec.md` as the requirements source and
-`progress.md` as the persistent execution state.
+严格按以下顺序执行。以 `spec.md` 为需求来源，以 `progress.md` 为持久状态，
+以 [references/stage-verification.md](references/stage-verification.md) 为六阶段验收基线。
 
-## 1. Load Repository State
+## 一、读取项目状态
 
-1. Locate the repository's `spec.md`. If more than one exists, use the one in
-   the working repository root unless the user identifies another one.
-2. Read `spec.md` completely before changing code. Also read applicable
-   repository instructions such as `AGENTS.md`.
-3. Read the root-level `progress.md` completely if it exists. Do this at the
-   start of every invocation, before selecting or implementing work.
-4. If `progress.md` does not exist, create it before coding from the template
-   below. Derive its checklist only from explicit requirements in `spec.md`.
-5. If `spec.md` is missing, stop and ask the user for it. Do not invent a spec.
-6. Run `git rev-parse --show-toplevel`. If it fails because no repository
-   exists, run `git init` in the directory containing `spec.md` before coding.
-7. Capture `git status --short` so pre-existing user changes are known.
+1. 定位仓库根目录的 `spec.md`；存在多个时，除非用户另有指定，使用当前仓库根目录版本。
+2. 修改代码前完整读取 `spec.md`，并读取适用的 `AGENTS.md` 等仓库规则。
+3. 完整读取 `references/stage-verification.md`，了解每个阶段的目标、自动验证和实机演示。
+4. 每次执行开始时完整读取根目录 `progress.md`，从第一个未通过的验收项继续。
+5. 如果 `progress.md` 不存在，按下文结构创建，并从 `spec.md` 与验证参考中生成六阶段记录。
+6. 如果 `spec.md` 不存在，停止并要求用户提供，不得自行编造需求。
+7. 运行 `git rev-parse --show-toplevel`；若当前没有仓库，在 `spec.md` 所在目录执行 `git init`。
+8. 记录执行前的 `git status --short`，识别并保护用户已有改动。
 
-The current user request and repository instructions take precedence when they
-conflict with `spec.md`. Ask before proceeding when the conflict changes
-behavior or scope. Never edit `spec.md` unless the user explicitly requests it.
+当前用户指令和仓库规则优先于 `spec.md`。冲突会改变行为或范围时，先询问用户。
+除非用户明确要求，不得修改 `spec.md`。
 
-Write all human-readable content in `progress.md` in Simplified Chinese. Keep
-code identifiers, paths, commands, and literal output unchanged.
+## 二、维护中文进度
 
-## 2. Initialize Progress
+`progress.md` 的所有说明文字必须使用简体中文；代码标识、路径、命令和原始输出保持原样。
 
-Create `progress.md` in the same repository root as `spec.md`:
+进度文档必须包含：
 
-```markdown
-# 自动编码进度
+1. 项目状态：当前阶段、整体状态、更新时间。
+2. 阶段总览：实现、自动验证、实机验收和最终结论四列。
+3. 六个阶段明细：设计目标、验收清单、验证证据和下一步。
+4. 本次执行：目标、结果、涉及文件、实际命令和结果。
+5. 决策与阻塞：假设、限制、失败原因和需要用户处理的事项。
+6. 执行记录：保留历史，不删除已经发生的验证记录。
 
-- 设计文档：`spec.md`
-- 状态：进行中
-- 更新时间：YYYY-MM-DD HH:MM TZ
+阶段结论只能使用：`未开始`、`进行中`、`待补充验收`、`已完成`、`阻塞`。
 
-## 任务清单
+只有同时满足以下条件，才能把阶段标记为 `已完成`：
 
-- [ ] 需求或可验证的实现单元
+- `spec.md` 中该阶段的实现范围已完成；
+- 该阶段相关自动测试和构建检查实际通过；
+- 验证参考中指定的真实演示实际运行并满足通过标准；
+- `progress.md` 已记录命令、结果和产物路径等证据。
 
-## 本次执行
+不得因为代码存在、测试被编写或人工阅读看似正确就标记完成。未执行的项目必须保持未勾选。
 
-- 目标：第一个未完成的任务项
-- 结果：待处理
-- 涉及文件：无
-- 验证：尚未运行
-- 下一步：第一个具体操作
+## 三、选择并实现任务
 
-## 决策与阻塞
+1. 优先选择当前阶段第一个未完成验收项；当前阶段全部通过后才进入下一阶段。
+2. 开始修改前，在 `progress.md` 的“本次执行”中写明目标和预期验证。
+3. 先检查现有代码和测试，仅实现满足当前验收项所需的最小改动。
+4. 编码任务先写可失败的测试，再写实现，并先运行聚焦测试。
+5. 每完成一个实现单元，立即更新对应验收项、文件、命令、结果和下一步。
+6. 验证失败时继续修复；不能修复时记录真实阻塞，不得假装通过。
 
-- 无。
+不要增加 `spec.md` 未要求的功能，不要重构无关代码，不要覆盖用户已有改动。
 
-## 执行记录
+## 四、执行阶段验证
 
-- YYYY-MM-DD HH:MM TZ - 已根据 `spec.md` 初始化进度。
-```
+1. 每次验证前读取当前阶段在 `references/stage-verification.md` 中的要求。
+2. 先运行聚焦单元测试，再运行完整测试、编译或锁文件检查。
+3. 自动验证通过后，运行该阶段规定的真实演示任务；按当前操作系统调整命令语法，但不得降低验收标准。
+4. 涉及 LLM、搜索、TUI 或人工审批的阶段，必须区分模拟测试和真实服务验证，分别记录。
+5. 记录实际命令、退出码、关键输出和产物路径。命令未运行时写“未运行”，不能写“通过”。
+6. 如果 `spec.md` 更新，重新提取阶段目标，先更新验证参考和进度，再继续编码。
 
-Keep this file concise and in Simplified Chinese. Preserve completed items and
-prior run-log entries. If the spec changes, reconcile the checklist without
-deleting history.
+## 五、提交本轮改动
 
-## 3. Resume and Implement
+每次正常结束前，包括部分完成或阻塞：
 
-1. Select the first unfinished, unblocked checklist item in dependency order.
-2. Set `Current Run` to the selected item before editing code.
-3. Inspect the relevant existing code and tests. Make the smallest change that
-   satisfies the selected requirement; do not add unspecified features or
-   refactor unrelated code.
-4. Implement one coherent unit at a time. Continue with later pending items
-   only after the current item is verified or recorded as blocked.
-5. After each unit, update `progress.md` immediately:
-   - Check the item only when its acceptance behavior is verified.
-   - Record the result, changed files, exact validation commands and outcomes in Chinese.
-   - Record decisions or blockers and the next unfinished item in Chinese.
-   - Append a timestamped Chinese run-log entry.
-6. Set the overall status to `complete` only when every spec requirement is
-   implemented and verified. Otherwise use `in_progress` or `blocked`.
+1. 检查最终差异，确认 `progress.md` 与实际状态一致。
+2. 只暂存本轮自动编码涉及的文件和 `progress.md`，不得夹带执行前已有的无关改动。
+3. 如果本轮触碰的文件原本已有用户改动，只暂存可明确归属本轮的部分；无法安全分离时记录阻塞，不得提交用户改动。
+4. 使用 `autocode: <本轮完成或尝试的简短事项>` 提交。
+5. 如果仅因 Git 身份缺失而失败，在当前仓库设置 `Codex Autocode <codex-autocode@local>` 后重试一次。
+6. 使用 `git status --short` 和 `git log -1 --oneline` 验证提交。
+7. 向用户报告提交哈希、验证结果、产物位置和下一个未完成验收项。
 
-Do not claim completion based only on code inspection. Run focused tests first,
-then broader tests or the project build when the change can affect shared or
-user-facing behavior. Record unavailable or failing validation honestly.
-
-## 4. Commit Every Run
-
-Before ending any normal run, including a partial or blocked run:
-
-1. Review the final diff and ensure `progress.md` reflects the run's actual
-   state.
-2. Stage `progress.md` and only files changed for this autocode run. Never stage
-   unrelated pre-existing changes. If a touched file already contained user
-   changes, stage only the autocode hunks; if they cannot be separated safely,
-   leave that file unstaged and report the commit blocker instead of including
-   the user's work.
-3. Commit with `autocode: <short completed or attempted item>`.
-4. If Git rejects the commit only because identity is missing, set a repository-
-   local identity to `Codex Autocode <codex-autocode@local>` and retry once.
-5. Verify the commit with `git status --short` and `git log -1 --oneline`.
-   Unrelated baseline changes may remain; autocode-owned changes must not.
-6. Report the commit hash, validation outcome, and next pending item to the
-   user. If there is no diff, report a no-op instead of creating an empty commit.
-
-Do not push, rewrite history, amend existing commits, or discard working-tree
-changes unless the user explicitly asks.
+没有差异时报告“无改动”，不要创建空提交。除非用户明确要求，不得推送、改写历史、修订旧提交或丢弃工作区改动。

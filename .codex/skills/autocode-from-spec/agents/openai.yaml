@@ -1,4 +1,4 @@
 interface:
-  display_name: "Spec Autocode"
-  short_description: "Implement spec.md with Chinese progress"
-  default_prompt: "Use $autocode-from-spec to implement this repository's spec.md, maintain progress.md in Simplified Chinese, verify changes, and commit the run."
+  display_name: "按规格自动编码"
+  short_description: "按 spec.md 分阶段实现、验收并记录中文进度"
+  default_prompt: "使用 $autocode-from-spec 按本仓库 spec.md 继续下一个未完成验收项，更新中文 progress.md，验证后提交本轮改动。"

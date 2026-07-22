@@ -3,6 +3,7 @@ from __future__ import annotations
 from langgraph.graph import END, START, StateGraph
 
 from nonoclaw.graph.nodes import (
+    actor_node,
     final_node,
     planner_node,
     verifier_node,
@@ -14,10 +15,12 @@ from nonoclaw.graph.state import NonoGraphState
 def build_workflow():
     graph = StateGraph(NonoGraphState)
     graph.add_node("planner", planner_node)
+    graph.add_node("actor", actor_node)
     graph.add_node("verifier", verifier_node)
     graph.add_node("final", final_node)
     graph.add_edge(START, "planner")
-    graph.add_edge("planner", "verifier")
+    graph.add_edge("planner", "actor")
+    graph.add_edge("actor", "verifier")
     graph.add_conditional_edges(
         "verifier",
         verifier_route,

@@ -41,12 +41,6 @@ def test_cli_passes_graph_limits_and_exits_on_failed_verification(
         )
         yield {"type": "planner", "content": "test plan", "todos": []}
         yield {
-            "type": "handoff",
-            "from": "planner",
-            "to": "codeAgent",
-            "instruction": "fix tests",
-        }
-        yield {
             "type": "verifier",
             "passed": False,
             "attempts": 2,
@@ -66,6 +60,5 @@ def test_cli_passes_graph_limits_and_exits_on_failed_verification(
     assert captured["max_loops"] == 4
     assert captured["max_attempts"] == 2
     assert "Planner: test plan" in result.output
-    assert "Handoff: planner -> codeAgent: fix tests" in result.output
     assert "Verifier [attempt 2]: FAIL - tests failed" in result.output
     assert "verification failed" in result.output

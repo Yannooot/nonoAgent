@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -14,51 +15,46 @@ from nonoclaw.graph.workflow import build_workflow
 class WorkflowModel:
     def __init__(self) -> None:
         self.role = ""
-        self.supervisor_calls = 0
+        self.actor_calls = 0
 
     def bind_tools(self, tools):
         names = {tool.name for tool in tools}
-        if names == {
-            "TodoWriteTool",
-            "CallSearchAgentTool",
-            "CallCodeAgentTool",
-        }:
-            self.role = "supervisor"
+        if names == {"TodoWriteTool"}:
+            self.role = "planner"
+        elif "FileWriteTool" in names:
+            self.role = "actor"
         else:
             self.role = "verifier"
         return self
 
     def invoke(self, messages):
-        if self.role == "supervisor":
-            self.supervisor_calls += 1
+        if self.role == "planner":
             command = subprocess.list2cmdline([sys.executable, "-c", "print('ok')"])
-            calls = {
-                1: (
-                    "TodoWriteTool",
+            return AIMessage(
+                content=json.dumps(
                     {
-                        "plan_summary": "Research then create a file",
-                        "todos": ["research", "create result.txt"],
+                        "plan_summary": "Create a file",
+                        "todos": ["create result.txt"],
                         "acceptance_criteria": ["command passes"],
                         "verification_commands": [command],
-                    },
-                ),
-                2: ("CallSearchAgentTool", {"instruction": "research input"}),
-                3: ("CallCodeAgentTool", {"instruction": "create result.txt"}),
-            }
-            if self.supervisor_calls in calls:
-                name, args = calls[self.supervisor_calls]
+                    }
+                )
+            )
+        if self.role == "actor":
+            self.actor_calls += 1
+            if self.actor_calls == 1:
                 return AIMessage(
                     content="",
                     tool_calls=[
                         {
-                            "name": name,
-                            "args": args,
-                            "id": f"supervisor-{self.supervisor_calls}",
+                            "name": "FileWriteTool",
+                            "args": {"file_path": "result.txt", "content": "done"},
+                            "id": "write-1",
                             "type": "tool_call",
                         }
                     ],
                 )
-            return AIMessage(content="supervision complete")
+            return AIMessage(content="actor complete")
         return AIMessage(
             content=(
                 '{"passed": true, "reason": "verified", "checks": [], '
@@ -69,28 +65,7 @@ class WorkflowModel:
 
 def test_fake_model_runs_complete_workflow(monkeypatch, tmp_path: Path) -> None:
     model = WorkflowModel()
-    handoff_calls: list[str] = []
-
-    def fake_search(state, instruction, **kwargs):
-        handoff_calls.append("searchAgent")
-        return {
-            "ok": True,
-            "summary": "research complete",
-            "sources": [{"title": "source", "url": "https://example.com"}],
-            "messages": [],
-        }
-
-    def fake_code(state, instruction, **kwargs):
-        handoff_calls.append("codeAgent")
-        (state["runtime"].workspace / "result.txt").write_text(
-            "done", encoding="utf-8"
-        )
-        todos = [dict(todo, status="completed") for todo in state["todos"]]
-        return {"ok": True, "summary": "file created", "todos": todos, "messages": []}
-
     monkeypatch.setattr(nodes, "create_model", lambda: model)
-    monkeypatch.setattr(nodes, "run_search_agent", fake_search)
-    monkeypatch.setattr(nodes, "run_code_agent", fake_code)
     graph = build_workflow()
 
     updates = list(
@@ -109,13 +84,10 @@ def test_fake_model_runs_complete_workflow(monkeypatch, tmp_path: Path) -> None:
 
     assert [next(iter(update)) for update in updates] == [
         "planner",
+        "actor",
         "verifier",
         "final",
     ]
-    assert handoff_calls == ["searchAgent", "codeAgent"]
-    assert [
-        item["to_agent"] for item in updates[0]["planner"]["agent_handoffs"]
-    ] == ["searchAgent", "codeAgent"]
     assert updates[-1]["final"]["passed"] is True
     assert updates[-1]["final"]["final_answer"].startswith("Task completed")
     assert (tmp_path / "result.txt").read_text(encoding="utf-8") == "done"
@@ -125,44 +97,33 @@ class RetryWorkflowModel:
     def __init__(self) -> None:
         self.role = ""
         self.planner_calls = 0
-        self.supervisor_step = 0
 
     def bind_tools(self, tools):
         names = {tool.name for tool in tools}
-        if names == {
-            "TodoWriteTool",
-            "CallSearchAgentTool",
-            "CallCodeAgentTool",
-        }:
-            self.role = "supervisor"
-            self.supervisor_step = 0
+        if names == {"TodoWriteTool"}:
+            self.role = "planner"
+        elif "FileWriteTool" in names:
+            self.role = "actor"
         else:
             self.role = "verifier"
         return self
 
     def invoke(self, messages):
-        if self.role == "supervisor":
-            self.supervisor_step += 1
-            if self.supervisor_step > 1:
-                return AIMessage(content="supervision stopped")
+        if self.role == "planner":
             self.planner_calls += 1
             command = subprocess.list2cmdline([sys.executable, "-c", "print('ok')"])
             return AIMessage(
-                content="",
-                tool_calls=[
+                content=json.dumps(
                     {
-                        "name": "TodoWriteTool",
-                        "args": {
-                            "plan_summary": f"attempt {self.planner_calls}",
-                            "todos": ["try the task"],
-                            "acceptance_criteria": ["verifier passes"],
-                            "verification_commands": [command],
-                        },
-                        "id": f"plan-{self.planner_calls}",
-                        "type": "tool_call",
+                        "plan_summary": f"attempt {self.planner_calls}",
+                        "todos": ["try the task"],
+                        "acceptance_criteria": ["verifier passes"],
+                        "verification_commands": [command],
                     }
-                ],
+                )
             )
+        if self.role == "actor":
+            return AIMessage(content="actor stopped")
         return AIMessage(
             content=(
                 '{"passed": false, "reason": "still wrong", "checks": [], '
@@ -192,8 +153,10 @@ def test_workflow_replans_and_stops_at_max_attempts(monkeypatch, tmp_path: Path)
 
     assert [next(iter(update)) for update in updates] == [
         "planner",
+        "actor",
         "verifier",
         "planner",
+        "actor",
         "verifier",
         "final",
     ]

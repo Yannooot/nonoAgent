@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage
 
 from nonoclaw.core.state import RuntimeState
 from nonoclaw.graph import nodes
-from nonoclaw.prompts.stage3 import SUPERVISOR_PROMPT
+from nonoclaw.prompts.stage2 import PLANNER_PROMPT
 
 
 class JsonModel:
@@ -58,20 +58,16 @@ def test_planner_parses_fenced_json_and_revises_failed_plan(
 
     result = nodes.planner_node(state)
 
-    assert model.tool_names == {
-        "TodoWriteTool",
-        "CallSearchAgentTool",
-        "CallCodeAgentTool",
-    }
+    assert model.tool_names == {"TodoWriteTool"}
     assert result["plan_summary"] == "Fix the implementation"
     assert [todo["id"] for todo in result["todos"]] == ["todo-1", "todo-2"]
     assert result["todos"][0]["status"] == "completed"
     assert result["todos"][0]["note"] == "tests written"
     assert result["verification_commands"] == ["python -m pytest -q"]
-    assert "one test failed" in str(model.messages[1].content)
-    request = json.loads(str(model.messages[1].content))
+    assert "one test failed" in str(model.messages[-1].content)
+    request = json.loads(str(model.messages[-1].content))
     assert request["runtime"]["workspace"] == str(tmp_path.resolve())
-    assert "never use cd" in SUPERVISOR_PROMPT
+    assert "never use cd" in PLANNER_PROMPT
 
 
 def test_planner_replaces_direct_test_script_verification(
@@ -140,39 +136,6 @@ def test_verifier_runs_commands_with_read_only_tools(
     assert result["passed"] is True
     assert result["attempts"] == 1
     assert result["verification_results"][0]["stdout"].strip() == "verified"
-
-
-def test_verifier_rejects_research_handoff_without_sources(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    model = JsonModel(
-        '{"passed": true, "reason": "looks good", "checks": [], '
-        '"recommended_next_instruction": ""}'
-    )
-    monkeypatch.setattr(nodes, "create_model", lambda: model)
-    command = subprocess.list2cmdline([sys.executable, "-c", "print('verified')"])
-
-    result = nodes.verifier_node(
-        {
-            "task": "research Amiya and create HTML",
-            "runtime": RuntimeState(tmp_path),
-            "verification_commands": [command],
-            "attempts": 0,
-            "todos": [],
-            "sources": [],
-            "agent_handoffs": [
-                {
-                    "from_agent": "planner",
-                    "to_agent": "searchAgent",
-                    "instruction": "research Amiya",
-                    "result": "Search failed: missing TAVILY_API_KEY",
-                }
-            ],
-        }
-    )
-
-    assert result["passed"] is False
-    assert result["verifier_reason"] == "No successful web sources were recorded."
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,7 @@ def main(
     ] = None,
     max_loops: Annotated[
         int,
-        typer.Option("--max-loops", min=1, help="Maximum agent iterations per attempt."),
+        typer.Option("--max-loops", min=1, help="Maximum Actor iterations per attempt."),
     ] = 10,
     max_attempts: Annotated[
         int,
@@ -51,11 +51,8 @@ def main(
             event_type = event["type"]
             if event_type == "planner":
                 _echo(f"Planner: {event['content']}")
-            elif event_type == "handoff":
-                _echo(
-                    f"Handoff: {event['from']} -> {event['to']}: "
-                    f"{event['instruction']}"
-                )
+            elif event_type == "actor":
+                _echo(f"Actor: {event['content']}")
             elif event_type == "tool_call":
                 _echo(f"Tool call: {event['name']} {json.dumps(event['args'], ensure_ascii=False)}")
             elif event_type == "tool_result":

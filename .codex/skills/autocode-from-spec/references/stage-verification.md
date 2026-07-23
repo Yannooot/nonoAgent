@@ -96,7 +96,7 @@
 
 ### 真实演示
 
-`uv run nonoclaw "查阅明日方舟阿米娅的资料，编写一个HTML介绍页面，至少包含2个来源链接"`
+`uv run nonoclaw "介绍北大，编写一个HTML介绍页面，至少包含2个来源链接"`
 
 通过标准：真实 Tavily 搜索成功；发生搜索和编码两类 Handoff；生成 HTML；至少两个有效来源链接；Verifier 从文件中确认内容和引用。
 

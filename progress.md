@@ -2,9 +2,9 @@
 
 - 设计文档：`spec.md`
 - 验收基线：`.codex/skills/autocode-from-spec/references/stage-verification.md`
-- 当前阶段：阶段 3
-- 整体状态：待补充验收
-- 更新时间：2026-07-23 10:22 +08:00
+- 当前阶段：阶段 4
+- 整体状态：进行中
+- 更新时间：2026-07-23 10:30 +08:00
 
 ## 阶段总览
 
@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | 1. ReAct | 已实现 | 已通过 | 贪吃蛇自动演示 150 步后正常退出 | 已完成 |
 | 2. LangGraph | 已实现 | 已通过 | Game of Life TDD 在第二次验收通过 | 已完成 |
-| 3. MultiAgent | 已实现 | 已通过 | 未通过：缺少 Tavily key | 待补充验收 |
+| 3. MultiAgent | 已实现 | 已通过 | 北大介绍 HTML 含 5 个来源，Verifier 首轮通过 | 已完成 |
 | 4. Context Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
 | 5. Harness Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
 | 6. Claw TUI | 未开始 | 未运行 | 未运行 | 未开始 |
@@ -106,8 +106,8 @@
 
 - [x] WebSearch、两个专家 Agent、Supervisor 工具和状态结构已实现。
 - [x] 工具权限边界、Handoff、来源去重和 TODO 更新测试通过。
-- [ ] 真实 Tavily 搜索成功。
-- [ ] 阿米娅 HTML 演示通过，文件含至少两个有效来源链接。
+- [x] 真实 Tavily 搜索成功。
+- [x] 北大 HTML 演示通过，文件含至少两个有效来源链接。
 
 ### 验证证据
 
@@ -120,11 +120,19 @@
 - 真实演示命令 `uv run nonoclaw "查阅明日方舟阿米娅的资料，编写一个HTML介绍页面，至少包含2个来源链接"` 已运行，耗时 `276.8s`，退出码 1；工作区：`.nonoclaw/workspaces/workspace-20260723-030042-659694`，日志：`.nonoclaw/stage3-no-key.log`。
 - 实机中发生了搜索和编码 Handoff，但 WebSearch 因缺少 `TAVILY_API_KEY` 返回失败；当时模型随后臆造来源并生成 `amiya.html`，Verifier 在三次验收后拒绝通过。
 - 针对实机暴露的问题已增加确定性保护：搜索失败摘要不再采用模型臆测、无真实来源不再调用 codeAgent、Verifier 不接受空来源状态；修复后全量测试通过。
-- 真实 Tavily 搜索未成功，因此生成页面中的链接不作为有效来源证据，阶段不能标记完成。
+- 旧阿米娅演示中真实 Tavily 搜索未成功，当时生成页面中的链接不作为有效来源证据；该记录保留为历史问题证据。
+- 新验收任务的真实 Tavily 冒烟搜索：查询 `Peking University official history`，返回 `ok=True` 和 5 个结果，其中包括北京大学官网英文站、北京大学国际合作部历史页、维基百科和 Britannica。
+- 北大真实演示命令：`uv run nonoclaw "介绍北大，编写一个HTML介绍页面，至少包含2个来源链接"`，耗时 `150.3s`，退出码 0。
+- 北大演示工作区：`.nonoclaw/workspaces/workspace-20260723-102642-5c0344`；完整日志：`.nonoclaw/stage3-pku.log`。
+- 实机发生 `planner -> searchAgent` 和 `planner -> codeAgent` 两类 Handoff；searchAgent 执行 4 次真实 WebSearch，codeAgent 创建 `beida.html`。
+- Verifier 第 1 次验收即 PASS，确认页面介绍北京大学、HTML 结构完整、内容与来源记录一致，并包含 5 个外部来源链接。
+- 独立检查：`beida.html` 为 29,279 字节、839 行，包含 5 个唯一外链和北京大学官网链接，DOCTYPE 与闭合标签完整。
+- 页面验证命令已成功打开本地 HTML；浏览器自动化连接当前无可用实例，因此未额外保存截图，不影响 spec 规定的通过项。
+- 最终项目检查：`uv run pytest -q --basetemp=.pytest-tmp-stage3-pku-final` 为 `30 passed in 3.09s`；编译、锁文件和差异检查通过。
 
 ### 下一步
 
-配置 `TAVILY_API_KEY` 后重新运行 spec 指定的阿米娅命令；确认 Tavily 返回至少两个真实来源、HTML 引用与来源状态一致且 Verifier 通过。
+阶段 3 已完成。进入阶段 4，先实现并测试三层 Memory、Notepad、History Summary 和上下文监控结构。
 
 ## 阶段 4：Context Engineering
 
@@ -167,11 +175,11 @@
 
 ## 本次执行
 
-- 目标：从阶段 2 基线恢复到 Stage 3 实现状态。
-- 结果：已撤销阶段 2 回滚提交，恢复 searchAgent、codeAgent、Supervisor Handoff、WebSearch 和来源状态；阶段结论仍为“待补充验收”。
-- 涉及文件：恢复 `src/nonoclaw/agents/`、`src/nonoclaw/tools/web_search_tool.py`、`src/nonoclaw/prompts/stage3.py`、图状态、节点、工作流、CLI 及 Stage 3 测试。
-- 验证：`uv run pytest -q --basetemp=.pytest-tmp-stage3-restore` 为 `30 passed in 3.04s`；编译和锁文件检查通过。
-- 下一步：配置 `TAVILY_API_KEY` 后重跑真实演示，完成 Stage 3 实机验收。
+- 目标：将 Stage 3 真实演示改为“介绍北大”，并继续完成真实 Tavily 搜索和 HTML 验收。
+- 结果：真实 Tavily 搜索、两类 Handoff、北大 HTML 创建和 Verifier 验收全部通过，Stage 3 已完成。
+- 涉及文件：`spec.md`、`.codex/skills/autocode-from-spec/references/stage-verification.md`、`progress.md`。
+- 验证：真实命令退出码 0，`beida.html` 含 5 个外部来源；全量测试 30 项及编译、锁文件、差异检查通过。
+- 下一步：进入 Stage 4，从 Memory、Notepad 和上下文监控的失败测试开始。
 
 ## 决策与阻塞
 
@@ -181,7 +189,8 @@
 - ReAct 循环耗尽现在会生成失败事件，CLI 返回退出码 1，避免错误标记完成。
 - Stage 2 verifier 的 Bash 只能重跑 Planner 明确列出的验收命令，计划外命令返回结构化拒绝。
 - Planner 接收真实 workspace，验收命令禁止 `cd`；重规划保留已完成 Todo，pytest 测试不得作为普通脚本直接执行。
-- 当前外部限制：`TAVILY_API_KEY` 未配置，无法完成真实搜索和阶段 3 实机验收。
+- `TAVILY_API_KEY` 已配置并完成真实搜索验证，当前无外部阻塞。
+- 2026-07-23 10:25 +08:00 起，Stage 3 真实演示目标由阿米娅 HTML 调整为北大介绍 HTML；此前阿米娅运行记录仅作为历史问题证据。
 
 ## 执行记录
 
@@ -216,3 +225,7 @@
 - 2026-07-23 03:05 +08:00 - 真实演示在三次 verifier 后退出码 1；确认缺少 Tavily 密钥时模型会臆造来源，未将演示标记通过。
 - 2026-07-23 03:11 +08:00 - 已增加搜索失败、来源门禁和结构化 Todo 回归保护；最终聚焦 20 项、全量 30 项通过，阶段 3 标记为“待补充验收”。
 - 2026-07-23 10:22 +08:00 - 已按用户要求恢复 Stage 3；全量 30 项测试及编译、锁文件检查通过，真实 Tavily 验收仍待配置密钥。
+- 2026-07-23 10:25 +08:00 - 已将 Stage 3 真实演示命令改为介绍北大并生成至少两个来源链接的 HTML，准备继续真实验收。
+- 2026-07-23 10:26 +08:00 - 真实 Tavily 冒烟搜索成功，返回 5 个北京大学相关来源；启动北大 HTML 完整演示。
+- 2026-07-23 10:29 +08:00 - 北大 HTML 演示退出码 0，Verifier 首轮 PASS；产物包含 5 个外部来源链接。
+- 2026-07-23 10:30 +08:00 - 独立 HTML 检查及项目全量 30 项测试通过，阶段 3 标记为“已完成”。

@@ -8,6 +8,7 @@ from nonoclaw.core.state import RuntimeState
 from nonoclaw.tools.bash_tool import run_bash
 from nonoclaw.tools.file_tools import edit_file, read_file, write_file
 from nonoclaw.tools.grep_tool import grep
+from nonoclaw.tools.notepad_tool import append_notepad, read_notepad
 
 
 def build_tools(state: RuntimeState) -> list[StructuredTool]:
@@ -31,6 +32,12 @@ def build_tools(state: RuntimeState) -> list[StructuredTool]:
 
     def bash(command: str, timeout_seconds: float | None = None) -> dict:
         return run_bash(state, command, timeout_seconds)
+
+    def notepad_read() -> dict:
+        return read_notepad(state)
+
+    def notepad_append(heading: str, content: str) -> dict:
+        return append_notepad(state, heading, content)
 
     return [
         StructuredTool.from_function(
@@ -57,6 +64,16 @@ def build_tools(state: RuntimeState) -> list[StructuredTool]:
             bash,
             name="BashTool",
             description="Run a non-interactive shell command from the workspace.",
+        ),
+        StructuredTool.from_function(
+            notepad_read,
+            name="NotepadReadTool",
+            description="Read durable task notes from NOTEPAD.md.",
+        ),
+        StructuredTool.from_function(
+            notepad_append,
+            name="NotepadAppendTool",
+            description="Append durable task context to NOTEPAD.md.",
         ),
     ]
 

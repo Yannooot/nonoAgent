@@ -109,7 +109,9 @@ def test_fake_model_runs_complete_workflow(monkeypatch, tmp_path: Path) -> None:
 
     assert [next(iter(update)) for update in updates] == [
         "planner",
+        "context_monitor",
         "verifier",
+        "context_monitor",
         "final",
     ]
     assert handoff_calls == ["searchAgent", "codeAgent"]
@@ -192,11 +194,68 @@ def test_workflow_replans_and_stops_at_max_attempts(monkeypatch, tmp_path: Path)
 
     assert [next(iter(update)) for update in updates] == [
         "planner",
+        "context_monitor",
         "verifier",
+        "context_monitor",
         "planner",
+        "context_monitor",
         "verifier",
+        "context_monitor",
         "final",
     ]
     assert model.planner_calls == 2
     assert updates[-1]["final"]["passed"] is False
     assert updates[-1]["final"]["final_answer"].startswith("Task failed after 2")
+
+
+def test_workflow_low_limit_routes_through_compressor(
+    monkeypatch, tmp_path: Path
+) -> None:
+    model = WorkflowModel()
+
+    def fake_search(state, instruction, **kwargs):
+        return {
+            "ok": True,
+            "summary": "research complete",
+            "sources": [{"title": "source", "url": "https://example.com"}],
+            "messages": [],
+        }
+
+    def fake_code(state, instruction, **kwargs):
+        (state["runtime"].workspace / "result.txt").write_text(
+            "done", encoding="utf-8"
+        )
+        todos = [dict(todo, status="completed") for todo in state["todos"]]
+        return {"ok": True, "summary": "file created", "todos": todos, "messages": []}
+
+    monkeypatch.setattr(nodes, "create_model", lambda: model)
+    monkeypatch.setattr(nodes, "run_search_agent", fake_search)
+    monkeypatch.setattr(nodes, "run_code_agent", fake_code)
+
+    updates = list(
+        build_workflow().stream(
+            {
+                "task": "create a file",
+                "runtime": RuntimeState(tmp_path),
+                "messages": [],
+                "attempts": 0,
+                "max_attempts": 3,
+                "max_loops": 10,
+                "context_token_limit": 1,
+            },
+            stream_mode="updates",
+        )
+    )
+
+    assert [next(iter(update)) for update in updates] == [
+        "planner",
+        "context_monitor",
+        "context_compressor",
+        "verifier",
+        "context_monitor",
+        "final",
+    ]
+    compressed = updates[2]["context_compressor"]
+    assert compressed["compression_events"][-1]["fallback"] is True
+    assert len(compressed["messages"]) == 2
+    assert (tmp_path / "HISTORY_SUMMARY.md").is_file()

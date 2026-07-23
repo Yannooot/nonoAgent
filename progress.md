@@ -2,9 +2,9 @@
 
 - 设计文档：`spec.md`
 - 验收基线：`.codex/skills/autocode-from-spec/references/stage-verification.md`
-- 当前阶段：阶段 4
+- 当前阶段：阶段 5
 - 整体状态：进行中
-- 更新时间：2026-07-23 10:30 +08:00
+- 更新时间：2026-07-23 14:35 +08:00
 
 ## 阶段总览
 
@@ -13,7 +13,7 @@
 | 1. ReAct | 已实现 | 已通过 | 贪吃蛇自动演示 150 步后正常退出 | 已完成 |
 | 2. LangGraph | 已实现 | 已通过 | Game of Life TDD 在第二次验收通过 | 已完成 |
 | 3. MultiAgent | 已实现 | 已通过 | 北大介绍 HTML 含 5 个来源，Verifier 首轮通过 | 已完成 |
-| 4. Context Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
+| 4. Context Engineering | 已实现 | 已通过 | Flask 后台任务压缩后继续并在第二次验收通过 | 已完成 |
 | 5. Harness Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
 | 6. Claw TUI | 未开始 | 未运行 | 未运行 | 未开始 |
 
@@ -142,10 +142,30 @@
 
 ### 验收清单
 
-- [ ] 三层 Memory、Notepad 和 History Summary 已实现。
-- [ ] token 估算、监控、压缩、fallback 和路由测试通过。
-- [ ] 低阈值真实任务触发至少一次压缩。
-- [ ] 压缩后能继续任务，持久文件和关键上下文均保留。
+- [x] 三层 Memory、Notepad 和 History Summary 已实现。
+- [x] token 估算、监控、压缩、fallback 和路由测试通过。
+- [x] 低阈值真实任务触发至少一次压缩。
+- [x] 压缩后能继续任务，持久文件和关键上下文均保留。
+
+### 验证证据
+
+- 红灯测试：首次运行 `uv run pytest -q tests/test_memory.py tests/test_context_engineering.py --basetemp=.pytest-tmp-stage4-red`，因 `nonoclaw.graph.memory` 尚未实现而收集失败。
+- 核心测试：同组测试实现后为 `6 passed in 1.23s`。
+- 聚焦测试：`uv run pytest -q tests/test_memory.py tests/test_context_engineering.py tests/test_tools.py tests/test_specialist_agents.py tests/test_graph_nodes.py tests/test_workflow.py tests/test_agent.py tests/test_cli.py --basetemp=.pytest-tmp-stage4-focused`，`30 passed in 3.05s`。
+- 全量测试：`uv run pytest -q --basetemp=.pytest-tmp-stage4-full`，`37 passed in 3.07s`。
+- 补充 Memory 注入和精确 tokenizer 回归后，最终全量测试 `uv run pytest -q --basetemp=.pytest-tmp-stage4-final` 为 `38 passed in 3.07s`。
+- 图级低阈值测试确认路径为 `planner -> context_monitor -> context_compressor -> verifier -> context_monitor -> final`，LLM 压缩失败 fallback、消息替换和 `HISTORY_SUMMARY.md` 持久化均通过。
+- 静态检查：`uv run python -m compileall -q src`、`uv lock --check` 和 `git diff --check` 均通过。
+- 真实演示命令：设置 `NONO_CONTEXT_TOKEN_LIMIT=50000` 后运行 `uv run nonoclaw "帮我搭建一个Flask后台管理系统，包含用户认证、REST API、数据库模型、前端模板"`；耗时 `478.5s`，退出码 0。
+- 真实演示工作区：`.nonoclaw/workspaces/workspace-20260723-142432-d6a201`；完整日志：`.nonoclaw/stage4-flask.log`。
+- 首次 monitor 为 `100979 / 50000`，随后 compressor 将上下文压缩为 `5891 tokens` 并移除 186 条消息。
+- 压缩后进入 Verifier；首次因无效 JSON 失败，monitor 得到 `23398 / 50000` 后返回 Planner，补充验证后第二次 Verifier PASS，证明压缩后任务能够继续。
+- 工作区实际生成 `NOTEPAD.md`（1939 字节）和 `HISTORY_SUMMARY.md`（3698 字节）；历史摘要保留任务、已完成工作、重要文件、来源、下一步和风险。
+- 独立复查：工作区 `uv run python -m pytest -q` 为 `11 passed, 3 warnings in 2.19s`；应用工厂创建成功，包含 17 条路由，User/Role 模型分别包含 9/5 个字段。
+
+### 下一步
+
+阶段 4 已完成。进入阶段 5，先实现风险命令分类、审批模式、Checkpoint 和 Trace 的失败测试。
 
 ## 阶段 5：Harness Engineering
 
@@ -175,11 +195,12 @@
 
 ## 本次执行
 
-- 目标：将 Stage 3 真实演示改为“介绍北大”，并继续完成真实 Tavily 搜索和 HTML 验收。
-- 结果：真实 Tavily 搜索、两类 Handoff、北大 HTML 创建和 Verifier 验收全部通过，Stage 3 已完成。
-- 涉及文件：`spec.md`、`.codex/skills/autocode-from-spec/references/stage-verification.md`、`progress.md`。
-- 验证：真实命令退出码 0，`beida.html` 含 5 个外部来源；全量测试 30 项及编译、锁文件、差异检查通过。
-- 下一步：进入 Stage 4，从 Memory、Notepad 和上下文监控的失败测试开始。
+- 目标：实现 Stage 4 的三层 Memory、Notepad、History Summary、token 监控、压缩 fallback 和工作流路由。
+- 预期验证：先运行 Stage 4 聚焦测试，再运行完整 pytest、编译和锁文件检查；最后设置低 token 阈值执行 Flask 后台真实任务，确认至少触发一次压缩并保留持久上下文。
+- 结果：Stage 4 实现、自动验证和真实演示全部通过；真实任务发生一次 `100979 -> 5891 tokens` 压缩，压缩后继续规划并在第二次 Verifier 验收通过。
+- 涉及文件：`src/nonoclaw/graph/memory.py`、`src/nonoclaw/tools/notepad_tool.py`、`src/nonoclaw/prompts/stage4.py`、图状态/节点/工作流、CodeAgent、CLI 和 Stage 4 测试。
+- 验证：Stage 4 聚焦测试 30 项、最终全量测试 38 项、编译、锁文件和差异检查通过；真实演示退出码 0，工作区独立测试 11 项通过。
+- 下一步：进入 Stage 5，从风险分类、审批、Checkpoint 和 Trace 的失败测试开始。
 
 ## 决策与阻塞
 
@@ -229,3 +250,7 @@
 - 2026-07-23 10:26 +08:00 - 真实 Tavily 冒烟搜索成功，返回 5 个北京大学相关来源；启动北大 HTML 完整演示。
 - 2026-07-23 10:29 +08:00 - 北大 HTML 演示退出码 0，Verifier 首轮 PASS；产物包含 5 个外部来源链接。
 - 2026-07-23 10:30 +08:00 - 独立 HTML 检查及项目全量 30 项测试通过，阶段 3 标记为“已完成”。
+- 2026-07-23 14:17 +08:00 - 开始 Stage 4；已核对 Context Engineering 规范和验收基线，准备从三层 Memory、Notepad、压缩与路由的失败测试开始。
+- 2026-07-23 14:23 +08:00 - Stage 4 核心实现完成；红灯测试已转绿，聚焦 30 项和全量 37 项测试通过，准备执行静态检查和真实压缩演示。
+- 2026-07-23 14:33 +08:00 - Stage 4 真实 Flask 演示退出码 0；上下文从 100979 压缩到 5891 tokens，持久笔记和历史摘要均生成，压缩后任务继续并在第二次 Verifier 通过，阶段 4 标记为“已完成”。
+- 2026-07-23 14:35 +08:00 - 补充 Planner、CodeAgent、Verifier 的 Memory 注入和模型 tokenizer 回归；最终全量 38 项及编译、锁文件、差异检查通过。

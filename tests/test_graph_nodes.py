@@ -71,6 +71,7 @@ def test_planner_parses_fenced_json_and_revises_failed_plan(
     assert "one test failed" in str(model.messages[1].content)
     request = json.loads(str(model.messages[1].content))
     assert request["runtime"]["workspace"] == str(tmp_path.resolve())
+    assert request["memory"]["working_memory"]["node"] == "planner"
     assert "never use cd" in SUPERVISOR_PROMPT
 
 
@@ -140,6 +141,8 @@ def test_verifier_runs_commands_with_read_only_tools(
     assert result["passed"] is True
     assert result["attempts"] == 1
     assert result["verification_results"][0]["stdout"].strip() == "verified"
+    request = json.loads(str(model.messages[1].content))
+    assert request["memory"]["working_memory"]["node"] == "verifier"
 
 
 def test_verifier_rejects_research_handoff_without_sources(

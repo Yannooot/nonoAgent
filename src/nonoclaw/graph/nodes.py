@@ -11,15 +11,33 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.tools import StructuredTool
 from langgraph.config import get_stream_writer
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from nonoclaw.agents.code_agent import run_code_agent
 from nonoclaw.agents.search_agent import run_search_agent
+from nonoclaw.graph.memory import (
+    _short_text,
+    _trim_handoffs,
+    build_layered_memory,
+    memory_event,
+    persist_history_summary,
+)
 from nonoclaw.graph.state import NonoGraphState, SourceItem, TodoItem, VerificationResult
 from nonoclaw.prompts.stage2 import ACTOR_PROMPT
-from nonoclaw.prompts.stage3 import SUPERVISOR_PROMPT, VERIFIER_PROMPT
+from nonoclaw.prompts.stage4 import (
+    CONTEXT_COMPRESSION_PROMPT,
+    SUPERVISOR_PROMPT,
+    VERIFIER_PROMPT,
+)
 from nonoclaw.providers.openai_provider import create_model
 from nonoclaw.tools.bash_tool import run_bash
 from nonoclaw.tools.registry import build_read_only_tools, build_tools
@@ -68,6 +86,267 @@ def _runtime_context(runtime) -> dict[str, str]:
         "python": sys.executable,
         "workspace": str(runtime.workspace),
     }
+
+
+def _message_snapshot(message: Any) -> dict[str, Any]:
+    return {
+        "type": getattr(message, "type", type(message).__name__),
+        "content": getattr(message, "content", str(message)),
+        "name": getattr(message, "name", None),
+        "tool_calls": getattr(message, "tool_calls", []),
+    }
+
+
+def _context_token_limit(state: NonoGraphState) -> int:
+    raw_limit: Any = state.get("context_token_limit")
+    if raw_limit is None:
+        raw_limit = os.getenv("NONO_CONTEXT_TOKEN_LIMIT", "400000")
+    try:
+        limit = int(raw_limit)
+    except (TypeError, ValueError):
+        return 400000
+    return limit if limit > 0 else 400000
+
+
+def estimate_context_tokens(state: NonoGraphState) -> int:
+    messages = list(state.get("messages", []))
+    memory = build_layered_memory(state, node="context_monitor")
+    payload = {
+        "messages": [_message_snapshot(message) for message in messages],
+        "memory": memory,
+    }
+    payload_message = HumanMessage(content=_json_result(payload))
+    try:
+        model = create_model()
+        return max(
+            1,
+            int(model.get_num_tokens_from_messages([*messages, payload_message])),
+        )
+    except Exception:
+        return max(1, len(_json_result(payload)) // 4)
+
+
+def context_monitor_node(state: NonoGraphState) -> dict[str, Any]:
+    token_count = estimate_context_tokens(state)
+    token_limit = _context_token_limit(state)
+    should_compress = token_count >= token_limit
+    next_node = state.get("context_next_node") or "verifier"
+    memory = build_layered_memory(state, node="context_monitor")
+    _emit(memory_event(memory, node="context_monitor"))
+    _emit(
+        {
+            "type": "context_monitor",
+            "tokens": token_count,
+            "limit": token_limit,
+            "should_compress": should_compress,
+            "next_node": next_node,
+        }
+    )
+    return {
+        "context_token_count": token_count,
+        "context_token_limit": token_limit,
+        "context_should_compress": should_compress,
+        "context_next_node": next_node,
+        "memory_snapshot": memory,
+    }
+
+
+def _fallback_compression(
+    state: NonoGraphState,
+    *,
+    error: str,
+) -> dict[str, Any]:
+    todos = list(state.get("todos", []))
+    return {
+        "summary": _json_result(
+            {
+                "task": state.get("task", ""),
+                "plan_summary": state.get("plan_summary", ""),
+                "completed_work": [
+                    todo.get("content", "")
+                    for todo in todos
+                    if todo.get("status") == "completed"
+                ],
+                "open_todos": [
+                    todo.get("content", "")
+                    for todo in todos
+                    if todo.get("status") != "completed"
+                ],
+                "important_context": state.get("code_agent_summary", ""),
+                "verifier_feedback": state.get("last_error", ""),
+                "sources": [
+                    {
+                        "title": source.get("title", ""),
+                        "url": source.get("url", ""),
+                    }
+                    for source in state.get("sources", [])
+                ],
+                "compression_error": error,
+            }
+        ),
+        "active_goal": state.get("task", ""),
+        "completed_work": [
+            todo.get("content", "")
+            for todo in todos
+            if todo.get("status") == "completed"
+        ],
+        "open_todos": [
+            todo.get("content", "")
+            for todo in todos
+            if todo.get("status") != "completed"
+        ],
+        "important_files": [],
+        "tool_findings": [state.get("code_agent_summary", "")],
+        "sources": state.get("sources", []),
+        "next_steps": [state.get("last_error", "")],
+        "risks": [f"context compression fallback: {error}"],
+    }
+
+
+def _compress_context_with_model(
+    state: NonoGraphState,
+) -> tuple[dict[str, Any], bool]:
+    memory = build_layered_memory(state, node="context_compressor")
+    payload = {
+        "context_summary": state.get("context_summary", ""),
+        "memory": memory,
+        "messages": [
+            _message_snapshot(message) for message in state.get("messages", [])
+        ],
+    }
+    try:
+        response = create_model().invoke(
+            [
+                SystemMessage(content=CONTEXT_COMPRESSION_PROMPT),
+                HumanMessage(content=_json_result(payload)),
+            ]
+        )
+        compressed = _extract_json(_message_content(response))
+        if not str(compressed.get("summary", "")).strip():
+            raise ValueError("compressor response has no summary")
+        return compressed, False
+    except Exception as exc:
+        return _fallback_compression(state, error=str(exc)), True
+
+
+def _format_compressed_context(compressed: dict[str, Any]) -> str:
+    summary = str(compressed.get("summary", "")).strip()
+    resume_data = {
+        key: compressed.get(key, [])
+        for key in (
+            "active_goal",
+            "completed_work",
+            "open_todos",
+            "important_files",
+            "tool_findings",
+            "sources",
+            "next_steps",
+            "risks",
+        )
+    }
+    return _short_text(
+        f"# Compressed Context\n\n{summary}\n\n"
+        f"## Resume Data\n\n{_json_result(resume_data)}",
+        12000,
+    )
+
+
+def _compact_verification_results(state: NonoGraphState) -> list[dict[str, Any]]:
+    return [
+        {
+            **result,
+            "stdout": _short_text(result.get("stdout", ""), 1000),
+            "stderr": _short_text(result.get("stderr", ""), 1000),
+        }
+        for result in state.get("verification_results", [])
+    ]
+
+
+def context_compressor_node(state: NonoGraphState) -> dict[str, Any]:
+    before_messages = list(state.get("messages", []))
+    before_tokens = state.get("context_token_count") or estimate_context_tokens(state)
+    compressed, used_fallback = _compress_context_with_model(state)
+    summary = _format_compressed_context(compressed)
+    persisted = persist_history_summary(state["runtime"], summary)
+    if not persisted.get("ok"):
+        raise RuntimeError(str(persisted.get("error", "failed to persist history")))
+
+    summary_message = AIMessage(content=summary)
+    compact_state: dict[str, Any] = {
+        **state,
+        "messages": [summary_message],
+        "context_summary": summary,
+        "history_summary": summary,
+        "research_notes": _short_text(state.get("research_notes", ""), 1200),
+        "agent_handoffs": _trim_handoffs(state.get("agent_handoffs", [])),
+        "code_agent_summary": _short_text(
+            state.get("code_agent_summary", ""), 1000
+        ),
+        "last_actor_summary": _short_text(
+            state.get("last_actor_summary", ""), 1000
+        ),
+        "last_error": _short_text(state.get("last_error", ""), 1400),
+        "verifier_reason": _short_text(state.get("verifier_reason", ""), 1000),
+        "verification_results": _compact_verification_results(state),
+    }
+    after_tokens = estimate_context_tokens(compact_state)
+    event = {
+        "before_tokens": before_tokens,
+        "after_tokens": after_tokens,
+        "removed_messages": len(before_messages),
+        "fallback": used_fallback,
+        "summary": _short_text(summary, 500),
+    }
+    events = [*list(state.get("compression_events", []))[-2:], event]
+    compact_state["compression_events"] = events
+    memory = build_layered_memory(compact_state, node="context_compressor")
+    _emit(
+        {
+            "type": "context_compression",
+            "before_tokens": before_tokens,
+            "after_tokens": after_tokens,
+            "removed_messages": len(before_messages),
+            "fallback": used_fallback,
+            "history_path": persisted["path"],
+        }
+    )
+    return {
+        "messages": [
+            RemoveMessage(id=REMOVE_ALL_MESSAGES),
+            summary_message,
+        ],
+        "context_summary": summary,
+        "context_token_count": after_tokens,
+        "context_should_compress": False,
+        "history_summary": summary,
+        "compression_events": events,
+        "memory_snapshot": memory,
+        "research_notes": compact_state["research_notes"],
+        "agent_handoffs": compact_state["agent_handoffs"],
+        "code_agent_summary": compact_state["code_agent_summary"],
+        "last_actor_summary": compact_state["last_actor_summary"],
+        "last_error": compact_state["last_error"],
+        "verifier_reason": compact_state["verifier_reason"],
+        "verification_results": compact_state["verification_results"],
+    }
+
+
+def context_monitor_route(state: NonoGraphState) -> str:
+    if state.get("passed"):
+        return "final"
+    if state.get("attempts", 0) >= state.get("max_attempts", 3):
+        return "final"
+    if state.get("context_should_compress"):
+        return "context_compressor"
+    return state.get("context_next_node") or "verifier"
+
+
+def context_compressor_route(state: NonoGraphState) -> str:
+    if state.get("passed"):
+        return "final"
+    if state.get("attempts", 0) >= state.get("max_attempts", 3):
+        return "final"
+    return state.get("context_next_node") or "verifier"
 
 
 def _normalize_todos(
@@ -307,6 +586,8 @@ def planner_node(state: NonoGraphState) -> dict[str, Any]:
         ],
         "messages_from_specialists": [],
     }
+    memory = build_layered_memory(working, node="planner")
+    _emit(memory_event(memory, node="planner"))
     tools = _build_supervisor_tools(working)
     tools_by_name = {tool.name: tool for tool in tools}
     planner = create_model().bind_tools(tools)
@@ -319,6 +600,7 @@ def planner_node(state: NonoGraphState) -> dict[str, Any]:
         "research_notes": state.get("research_notes", ""),
         "sources": state.get("sources", []),
         "agent_handoffs": state.get("agent_handoffs", []),
+        "memory": memory,
     }
     messages: list = [
         SystemMessage(content=SUPERVISOR_PROMPT),
@@ -388,6 +670,8 @@ def planner_node(state: NonoGraphState) -> dict[str, Any]:
         "agent_handoffs": working.get("agent_handoffs", []),
         "code_agent_summary": working.get("code_agent_summary", summary),
         "last_actor_summary": working.get("code_agent_summary", summary),
+        "memory_snapshot": memory,
+        "context_next_node": "verifier",
     }
 
 
@@ -467,6 +751,8 @@ def verifier_node(state: NonoGraphState) -> dict[str, Any]:
         verification_results.append(_verification_result(command, raw_result))
         _emit({"type": "verification_command", "result": raw_result})
 
+    memory = build_layered_memory(state, node="verifier")
+    _emit(memory_event(memory, node="verifier"))
     tools = build_read_only_tools(
         state["runtime"],
         allowed_commands=state.get("verification_commands", []),
@@ -481,6 +767,7 @@ def verifier_node(state: NonoGraphState) -> dict[str, Any]:
         "research_notes": state.get("research_notes", ""),
         "sources": state.get("sources", []),
         "agent_handoffs": state.get("agent_handoffs", []),
+        "memory": memory,
     }
     messages: list = [
         SystemMessage(content=VERIFIER_PROMPT),
@@ -559,6 +846,8 @@ def verifier_node(state: NonoGraphState) -> dict[str, Any]:
         "attempts": attempts,
         "last_error": "" if passed else (recommended or reason),
         "todos": todos,
+        "memory_snapshot": memory,
+        "context_next_node": "planner",
     }
 
 

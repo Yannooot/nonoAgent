@@ -6,7 +6,8 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from nonoclaw.prompts.stage3 import CODE_AGENT_PROMPT
+from nonoclaw.graph.memory import build_layered_memory, memory_event
+from nonoclaw.prompts.stage4 import CODE_AGENT_PROMPT
 from nonoclaw.providers.openai_provider import create_model
 from nonoclaw.tools.registry import build_tools
 from nonoclaw.tools.todo_tools import build_todo_update_tool
@@ -26,6 +27,9 @@ def run_code_agent(
     max_loops: int = 10,
 ) -> dict[str, Any]:
     todos = [todo.copy() for todo in state.get("todos", [])]
+    memory = build_layered_memory(state, node="codeAgent")
+    if writer:
+        writer(memory_event(memory, node="codeAgent"))
     tools = [*build_tools(state["runtime"]), build_todo_update_tool(todos)]
     tools_by_name = {tool.name: tool for tool in tools}
     agent = create_model().bind_tools(tools)
@@ -40,6 +44,7 @@ def run_code_agent(
                     "research_notes": state.get("research_notes", ""),
                     "sources": state.get("sources", []),
                     "workspace": str(state["runtime"].workspace),
+                    "memory": memory,
                 },
                 ensure_ascii=False,
                 default=str,

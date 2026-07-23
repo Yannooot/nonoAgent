@@ -78,6 +78,8 @@ def test_registry_exposes_stage_one_tools(tmp_path: Path) -> None:
         "FileEditTool",
         "GrepTool",
         "BashTool",
+        "NotepadReadTool",
+        "NotepadAppendTool",
     ]
 
 

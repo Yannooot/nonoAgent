@@ -65,6 +65,17 @@ def main(
                     "Verification command: "
                     + json.dumps(event["result"], ensure_ascii=False)
                 )
+            elif event_type == "context_monitor":
+                _echo(
+                    f"Context Monitor: tokens={event['tokens']} / "
+                    f"{event['limit']} compress={event['should_compress']}"
+                )
+            elif event_type == "context_compression":
+                _echo(
+                    f"Context Compression: {event['before_tokens']} -> "
+                    f"{event['after_tokens']} tokens, removed "
+                    f"{event['removed_messages']} messages"
+                )
             elif event_type == "verifier":
                 status = "PASS" if event["passed"] else "FAIL"
                 _echo(

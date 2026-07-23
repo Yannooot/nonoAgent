@@ -26,6 +26,8 @@ def stream_agent_events(
         "attempts": 0,
         "max_attempts": max_attempts,
         "max_loops": max_loops,
+        "compression_events": [],
+        "context_next_node": "verifier",
     }
     workflow = build_workflow()
 

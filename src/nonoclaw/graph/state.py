@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
@@ -43,6 +43,20 @@ class AgentHandoff(TypedDict, total=False):
     result: str
 
 
+class CompressionEvent(TypedDict, total=False):
+    before_tokens: int
+    after_tokens: int
+    removed_messages: int
+    fallback: bool
+    summary: str
+
+
+class LayeredMemory(TypedDict):
+    rules: dict[str, Any]
+    working_memory: dict[str, Any]
+    history_summary_store: dict[str, Any]
+
+
 class NonoGraphState(TypedDict, total=False):
     task: str
     runtime: RuntimeState
@@ -65,3 +79,11 @@ class NonoGraphState(TypedDict, total=False):
     sources: list[SourceItem]
     agent_handoffs: list[AgentHandoff]
     code_agent_summary: str
+    context_summary: str
+    context_token_count: int
+    context_token_limit: int
+    context_should_compress: bool
+    context_next_node: str
+    compression_events: list[CompressionEvent]
+    memory_snapshot: LayeredMemory
+    history_summary: str

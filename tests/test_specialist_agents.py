@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from langchain_core.messages import AIMessage
@@ -7,7 +8,7 @@ from langchain_core.tools import StructuredTool
 
 from nonoclaw.agents import code_agent, search_agent
 from nonoclaw.core.state import RuntimeState
-from nonoclaw.prompts.stage3 import CODE_AGENT_PROMPT
+from nonoclaw.prompts.stage4 import CODE_AGENT_PROMPT
 
 
 class SearchModel:
@@ -97,12 +98,14 @@ class CodeModel:
     def __init__(self) -> None:
         self.calls = 0
         self.tool_names: set[str] = set()
+        self.messages = None
 
     def bind_tools(self, tools):
         self.tool_names = {tool.name for tool in tools}
         return self
 
     def invoke(self, messages):
+        self.messages = messages
         self.calls += 1
         calls = {
             1: ("TodoUpdateTool", {"todo_id": "todo-1", "status": "in_progress"}),
@@ -136,7 +139,16 @@ def test_code_agent_has_no_search_tool_and_updates_todos(
     result = code_agent.run_code_agent(state, "create amiya.html", max_loops=4)
 
     assert "WebSearchTool" not in model.tool_names
-    assert model.tool_names >= {"FileWriteTool", "BashTool", "TodoUpdateTool"}
+    assert model.tool_names >= {
+        "FileWriteTool",
+        "BashTool",
+        "TodoUpdateTool",
+        "NotepadReadTool",
+        "NotepadAppendTool",
+    }
     assert 'status "in_progress"' in CODE_AGENT_PROMPT
+    assert "NotepadAppendTool" in CODE_AGENT_PROMPT
+    request = json.loads(str(model.messages[1].content))
+    assert request["memory"]["working_memory"]["node"] == "codeAgent"
     assert result["todos"][0]["status"] == "completed"
     assert (tmp_path / "amiya.html").is_file()

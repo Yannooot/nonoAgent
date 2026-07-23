@@ -29,6 +29,20 @@ class VerificationCheck(TypedDict):
     detail: str
 
 
+class SourceItem(TypedDict, total=False):
+    title: str
+    url: str
+    content: str
+    score: float
+
+
+class AgentHandoff(TypedDict, total=False):
+    from_agent: str
+    to_agent: str
+    instruction: str
+    result: str
+
+
 class NonoGraphState(TypedDict, total=False):
     task: str
     runtime: RuntimeState
@@ -47,3 +61,7 @@ class NonoGraphState(TypedDict, total=False):
     last_actor_summary: str
     verifier_reason: str
     final_answer: str
+    research_notes: str
+    sources: list[SourceItem]
+    agent_handoffs: list[AgentHandoff]
+    code_agent_summary: str

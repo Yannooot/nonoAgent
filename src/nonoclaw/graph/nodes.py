@@ -12,14 +12,18 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import StructuredTool
 from langgraph.config import get_stream_writer
 
-from nonoclaw.graph.state import NonoGraphState, TodoItem, VerificationResult
-from nonoclaw.prompts.stage2 import ACTOR_PROMPT, PLANNER_PROMPT, VERIFIER_PROMPT
+from nonoclaw.agents.code_agent import run_code_agent
+from nonoclaw.agents.search_agent import run_search_agent
+from nonoclaw.graph.state import NonoGraphState, SourceItem, TodoItem, VerificationResult
+from nonoclaw.prompts.stage2 import ACTOR_PROMPT
+from nonoclaw.prompts.stage3 import SUPERVISOR_PROMPT, VERIFIER_PROMPT
 from nonoclaw.providers.openai_provider import create_model
 from nonoclaw.tools.bash_tool import run_bash
 from nonoclaw.tools.registry import build_read_only_tools, build_tools
-from nonoclaw.tools.todo_tools import build_todo_update_tool, build_todo_write_tool
+from nonoclaw.tools.todo_tools import build_todo_update_tool
 
 
 def _message_content(message: AIMessage) -> str:
@@ -53,7 +57,7 @@ def _extract_json(text: str) -> dict[str, Any]:
 def _emit(event: dict[str, Any]) -> None:
     try:
         get_stream_writer()(event)
-    except RuntimeError:
+    except (KeyError, RuntimeError):
         pass
 
 
@@ -147,43 +151,243 @@ def _plan_from_response(response: AIMessage) -> dict[str, Any]:
     return _extract_json(_message_content(response))
 
 
+def _dedupe_sources(sources: Iterable[SourceItem]) -> list[SourceItem]:
+    unique: list[SourceItem] = []
+    seen: set[str] = set()
+    for source in sources:
+        url = str(source.get("url", "")).strip()
+        if url and url not in seen:
+            seen.add(url)
+            unique.append(source)
+    return unique
+
+
+def _join_notes(existing: str, new: str) -> str:
+    return "\n\n".join(part for part in (existing.strip(), new.strip()) if part)
+
+
+def _build_supervisor_tools(
+    working: dict[str, Any],
+) -> list[StructuredTool]:
+    def todo_write(
+        plan_summary: str,
+        todos: list[Any],
+        acceptance_criteria: list[str],
+        verification_commands: list[str],
+    ) -> dict[str, Any]:
+        normalized_todos = _normalize_todos(todos, working.get("todos", []))
+        criteria = [str(item) for item in acceptance_criteria]
+        commands = _normalize_verification_commands(
+            verification_commands,
+            task=working["task"],
+            todos=normalized_todos,
+            acceptance_criteria=criteria,
+        )
+        working.update(
+            plan_summary=plan_summary,
+            todos=normalized_todos,
+            acceptance_criteria=criteria,
+            verification_commands=commands,
+        )
+        return {
+            "ok": True,
+            "plan_summary": plan_summary,
+            "todos": normalized_todos,
+            "acceptance_criteria": criteria,
+            "verification_commands": commands,
+        }
+
+    def call_search_agent(instruction: str) -> dict[str, Any]:
+        _emit(
+            {
+                "type": "handoff",
+                "from": "planner",
+                "to": "searchAgent",
+                "instruction": instruction,
+            }
+        )
+        result = run_search_agent(working, instruction, writer=_emit)
+        if result.get("ok"):
+            working["research_notes"] = _join_notes(
+                working.get("research_notes", ""),
+                str(result.get("summary", "")),
+            )
+        working["sources"] = _dedupe_sources(
+            [*working.get("sources", []), *result.get("sources", [])]
+        )
+        working.setdefault("messages_from_specialists", []).extend(
+            result.get("messages", [])
+        )
+        working.setdefault("agent_handoffs", []).append(
+            {
+                "from_agent": "planner",
+                "to_agent": "searchAgent",
+                "instruction": instruction,
+                "result": str(result.get("summary", "")),
+            }
+        )
+        return {
+            "ok": bool(result.get("ok")),
+            "summary": result.get("summary", ""),
+            "queries": result.get("queries", []),
+            "sources": working["sources"],
+        }
+
+    def call_code_agent(instruction: str) -> dict[str, Any]:
+        _emit(
+            {
+                "type": "handoff",
+                "from": "planner",
+                "to": "codeAgent",
+                "instruction": instruction,
+            }
+        )
+        searched_without_sources = any(
+            handoff.get("to_agent") == "searchAgent"
+            for handoff in working.get("agent_handoffs", [])
+        ) and not working.get("sources")
+        if searched_without_sources:
+            summary = "codeAgent blocked: no successful web sources."
+            working["code_agent_summary"] = summary
+            working.setdefault("agent_handoffs", []).append(
+                {
+                    "from_agent": "planner",
+                    "to_agent": "codeAgent",
+                    "instruction": instruction,
+                    "result": summary,
+                }
+            )
+            return {"ok": False, "summary": summary, "todos": working["todos"]}
+        result = run_code_agent(working, instruction, writer=_emit)
+        working["todos"] = result.get("todos", working.get("todos", []))
+        working["code_agent_summary"] = str(result.get("summary", ""))
+        working.setdefault("messages_from_specialists", []).extend(
+            result.get("messages", [])
+        )
+        working.setdefault("agent_handoffs", []).append(
+            {
+                "from_agent": "planner",
+                "to_agent": "codeAgent",
+                "instruction": instruction,
+                "result": working["code_agent_summary"],
+            }
+        )
+        return {
+            "ok": bool(result.get("ok")),
+            "summary": working["code_agent_summary"],
+            "todos": working["todos"],
+        }
+
+    return [
+        StructuredTool.from_function(
+            todo_write,
+            name="TodoWriteTool",
+            description="Publish or revise the plan before delegating specialist work.",
+        ),
+        StructuredTool.from_function(
+            call_search_agent,
+            name="CallSearchAgentTool",
+            description="Delegate factual web research to searchAgent.",
+        ),
+        StructuredTool.from_function(
+            call_code_agent,
+            name="CallCodeAgentTool",
+            description="Delegate workspace implementation to codeAgent.",
+        ),
+    ]
+
+
 def planner_node(state: NonoGraphState) -> dict[str, Any]:
-    planner = create_model().bind_tools([build_todo_write_tool()])
+    working: dict[str, Any] = {
+        **state,
+        "todos": [todo.copy() for todo in state.get("todos", [])],
+        "sources": [source.copy() for source in state.get("sources", [])],
+        "agent_handoffs": [
+            handoff.copy() for handoff in state.get("agent_handoffs", [])
+        ],
+        "messages_from_specialists": [],
+    }
+    tools = _build_supervisor_tools(working)
+    tools_by_name = {tool.name: tool for tool in tools}
+    planner = create_model().bind_tools(tools)
     request = {
         "task": state["task"],
         "current_plan": state.get("plan_summary", ""),
         "current_todos": state.get("todos", []),
         "verifier_feedback": state.get("last_error", ""),
         "runtime": _runtime_context(state["runtime"]),
+        "research_notes": state.get("research_notes", ""),
+        "sources": state.get("sources", []),
+        "agent_handoffs": state.get("agent_handoffs", []),
     }
-    response = planner.invoke(
-        [
-            SystemMessage(content=PLANNER_PROMPT),
-            HumanMessage(content=_json_result(request)),
-        ]
-    )
-    try:
-        plan = _plan_from_response(response)
-    except (json.JSONDecodeError, ValueError):
-        plan = {
-            "plan_summary": state["task"],
-            "todos": ["Implement the requested task and verify the result"],
-            "acceptance_criteria": ["The requested task is implemented"],
-            "verification_commands": [],
-        }
-    todos = _normalize_todos(plan.get("todos", []), state.get("todos", []))
-    acceptance_criteria = [str(item) for item in plan.get("acceptance_criteria", [])]
+    messages: list = [
+        SystemMessage(content=SUPERVISOR_PROMPT),
+        HumanMessage(content=_json_result(request)),
+    ]
+    produced: list = []
+    summary = ""
+
+    for _ in range(state.get("max_loops", 10)):
+        response = planner.invoke(messages)
+        messages.append(response)
+        produced.append(response)
+        summary = _message_content(response)
+        if not response.tool_calls:
+            if not working.get("plan_summary"):
+                try:
+                    plan = _plan_from_response(response)
+                except (json.JSONDecodeError, ValueError):
+                    plan = {}
+                if plan:
+                    todo_tool = tools_by_name["TodoWriteTool"]
+                    todo_tool.invoke(
+                        {
+                            "plan_summary": plan.get("plan_summary", state["task"]),
+                            "todos": plan.get("todos", []),
+                            "acceptance_criteria": plan.get("acceptance_criteria", []),
+                            "verification_commands": plan.get(
+                                "verification_commands", []
+                            ),
+                        }
+                    )
+            break
+        for call in response.tool_calls:
+            name = call["name"]
+            args = call.get("args", {})
+            _emit({"type": "tool_call", "name": name, "args": args})
+            tool = tools_by_name.get(name)
+            if tool is None:
+                result = {"ok": False, "error": f"unknown tool: {name}"}
+            else:
+                try:
+                    result = tool.invoke(args)
+                except Exception as exc:
+                    result = {"ok": False, "error": str(exc)}
+            tool_message = ToolMessage(
+                content=_json_result(result), tool_call_id=call["id"], name=name
+            )
+            messages.append(tool_message)
+            produced.append(tool_message)
+            _emit({"type": "tool_result", "name": name, "result": result})
+
+    if not working.get("plan_summary"):
+        working.update(
+            plan_summary=state["task"],
+            todos=state.get("todos", []),
+            acceptance_criteria=state.get("acceptance_criteria", []),
+            verification_commands=state.get("verification_commands", []),
+        )
     return {
-        "messages": [response],
-        "plan_summary": str(plan.get("plan_summary", state["task"])),
-        "todos": todos,
-        "acceptance_criteria": acceptance_criteria,
-        "verification_commands": _normalize_verification_commands(
-            plan.get("verification_commands", []),
-            task=state["task"],
-            todos=todos,
-            acceptance_criteria=acceptance_criteria,
-        ),
+        "messages": [*produced, *working["messages_from_specialists"]],
+        "plan_summary": working["plan_summary"],
+        "todos": working["todos"],
+        "acceptance_criteria": working["acceptance_criteria"],
+        "verification_commands": working["verification_commands"],
+        "research_notes": working.get("research_notes", ""),
+        "sources": working.get("sources", []),
+        "agent_handoffs": working.get("agent_handoffs", []),
+        "code_agent_summary": working.get("code_agent_summary", summary),
+        "last_actor_summary": working.get("code_agent_summary", summary),
     }
 
 
@@ -273,7 +477,10 @@ def verifier_node(state: NonoGraphState) -> dict[str, Any]:
         "task": state["task"],
         "acceptance_criteria": state.get("acceptance_criteria", []),
         "verification_results": verification_results,
-        "actor_summary": state.get("last_actor_summary", ""),
+        "actor_summary": state.get("code_agent_summary", state.get("last_actor_summary", "")),
+        "research_notes": state.get("research_notes", ""),
+        "sources": state.get("sources", []),
+        "agent_handoffs": state.get("agent_handoffs", []),
     }
     messages: list = [
         SystemMessage(content=VERIFIER_PROMPT),
@@ -321,12 +528,22 @@ def verifier_node(state: NonoGraphState) -> dict[str, Any]:
     commands_passed = bool(verification_results) and all(
         item["ok"] for item in verification_results
     )
-    passed = bool(review.get("passed")) and commands_passed
+    requires_web_sources = any(
+        handoff.get("to_agent") == "searchAgent"
+        for handoff in state.get("agent_handoffs", [])
+    )
+    has_web_sources = any(
+        str(source.get("url", "")).strip() for source in state.get("sources", [])
+    )
+    source_evidence_passed = not requires_web_sources or has_web_sources
+    passed = bool(review.get("passed")) and commands_passed and source_evidence_passed
     reason = str(review.get("reason", ""))
     if not verification_results:
         reason = "No verification commands were provided or run."
     elif not commands_passed:
         reason = "One or more verification commands failed."
+    elif not source_evidence_passed:
+        reason = "No successful web sources were recorded."
     attempts = state.get("attempts", 0) + 1
     todos = [todo.copy() for todo in state.get("todos", [])]
     if passed:

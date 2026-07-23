@@ -2,9 +2,9 @@
 
 - 设计文档：`spec.md`
 - 验收基线：`.codex/skills/autocode-from-spec/references/stage-verification.md`
-- 当前阶段：阶段 2
-- 整体状态：阶段 2 已完成
-- 更新时间：2026-07-23 03:33 +08:00
+- 当前阶段：阶段 3
+- 整体状态：待补充验收
+- 更新时间：2026-07-23 10:22 +08:00
 
 ## 阶段总览
 
@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | 1. ReAct | 已实现 | 已通过 | 贪吃蛇自动演示 150 步后正常退出 | 已完成 |
 | 2. LangGraph | 已实现 | 已通过 | Game of Life TDD 在第二次验收通过 | 已完成 |
-| 3. MultiAgent | 未开始 | 未运行 | 未运行 | 未开始 |
+| 3. MultiAgent | 已实现 | 已通过 | 未通过：缺少 Tavily key | 待补充验收 |
 | 4. Context Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
 | 5. Harness Engineering | 未开始 | 未运行 | 未运行 | 未开始 |
 | 6. Claw TUI | 未开始 | 未运行 | 未运行 | 未开始 |
@@ -104,10 +104,27 @@
 
 ### 验收清单
 
-- [ ] WebSearch、两个专家 Agent、Supervisor 工具和状态结构已实现。
-- [ ] 工具权限边界、Handoff、来源去重和 TODO 更新测试通过。
+- [x] WebSearch、两个专家 Agent、Supervisor 工具和状态结构已实现。
+- [x] 工具权限边界、Handoff、来源去重和 TODO 更新测试通过。
 - [ ] 真实 Tavily 搜索成功。
 - [ ] 阿米娅 HTML 演示通过，文件含至少两个有效来源链接。
+
+### 验证证据
+
+- 聚焦测试：`uv run pytest -q tests/test_web_search.py tests/test_specialist_agents.py tests/test_supervisor.py tests/test_graph_nodes.py tests/test_workflow.py tests/test_cli.py --basetemp=.pytest-tmp-stage3-proof`，`20 passed in 1.63s`。
+- 全量测试：`uv run pytest -q --basetemp=.pytest-tmp-stage3-full-proof`，`30 passed in 2.94s`。
+- `uv run python -m compileall -q src`、`uv lock --check`、`git diff --check` 均通过。
+- 缺少密钥验证：`uv run python -c "from nonoclaw.tools.web_search_tool import search_web; print(search_web('明日方舟 阿米娅'))"` 返回 `{'ok': False, 'error': 'missing TAVILY_API_KEY'}`。
+- Fake Model 已验证 Supervisor 仅绑定三个调度工具，并按 `searchAgent -> codeAgent` 顺序 Handoff；searchAgent 只绑定 `WebSearchTool`，codeAgent 不绑定搜索工具。
+- 来源去重、TODO 更新、结构化 Todo 重规划、搜索失败摘要防伪造、无真实来源时禁止编码和 Verifier 强制拒绝均有回归测试。
+- 真实演示命令 `uv run nonoclaw "查阅明日方舟阿米娅的资料，编写一个HTML介绍页面，至少包含2个来源链接"` 已运行，耗时 `276.8s`，退出码 1；工作区：`.nonoclaw/workspaces/workspace-20260723-030042-659694`，日志：`.nonoclaw/stage3-no-key.log`。
+- 实机中发生了搜索和编码 Handoff，但 WebSearch 因缺少 `TAVILY_API_KEY` 返回失败；当时模型随后臆造来源并生成 `amiya.html`，Verifier 在三次验收后拒绝通过。
+- 针对实机暴露的问题已增加确定性保护：搜索失败摘要不再采用模型臆测、无真实来源不再调用 codeAgent、Verifier 不接受空来源状态；修复后全量测试通过。
+- 真实 Tavily 搜索未成功，因此生成页面中的链接不作为有效来源证据，阶段不能标记完成。
+
+### 下一步
+
+配置 `TAVILY_API_KEY` 后重新运行 spec 指定的阿米娅命令；确认 Tavily 返回至少两个真实来源、HTML 引用与来源状态一致且 Verifier 通过。
 
 ## 阶段 4：Context Engineering
 
@@ -150,11 +167,11 @@
 
 ## 本次执行
 
-- 目标：将代码和进度回滚到阶段 2 完成状态。
-- 结果：已反向应用 Stage 3 提交，阶段 2 功能恢复，阶段 3 标记为“未开始”。
-- 涉及文件：撤销 Stage 3 的 Agent、WebSearch、Supervisor、状态、工作流、CLI 和测试改动，并恢复阶段 2 进度记录。
-- 验证：`uv run pytest -q --basetemp=.pytest-tmp-stage2-rollback` 为 `21 passed in 3.10s`；CLI、编译和锁文件检查通过。
-- 下一步：保持阶段 2 基线；需要时可从阶段 3 重新开始。
+- 目标：从阶段 2 基线恢复到 Stage 3 实现状态。
+- 结果：已撤销阶段 2 回滚提交，恢复 searchAgent、codeAgent、Supervisor Handoff、WebSearch 和来源状态；阶段结论仍为“待补充验收”。
+- 涉及文件：恢复 `src/nonoclaw/agents/`、`src/nonoclaw/tools/web_search_tool.py`、`src/nonoclaw/prompts/stage3.py`、图状态、节点、工作流、CLI 及 Stage 3 测试。
+- 验证：`uv run pytest -q --basetemp=.pytest-tmp-stage3-restore` 为 `30 passed in 3.04s`；编译和锁文件检查通过。
+- 下一步：配置 `TAVILY_API_KEY` 后重跑真实演示，完成 Stage 3 实机验收。
 
 ## 决策与阻塞
 
@@ -164,7 +181,7 @@
 - ReAct 循环耗尽现在会生成失败事件，CLI 返回退出码 1，避免错误标记完成。
 - Stage 2 verifier 的 Bash 只能重跑 Planner 明确列出的验收命令，计划外命令返回结构化拒绝。
 - Planner 接收真实 workspace，验收命令禁止 `cd`；重规划保留已完成 Todo，pytest 测试不得作为普通脚本直接执行。
-- 当前无外部阻塞。
+- 当前外部限制：`TAVILY_API_KEY` 未配置，无法完成真实搜索和阶段 3 实机验收。
 
 ## 执行记录
 
@@ -194,4 +211,8 @@
 - 2026-07-23 02:16 +08:00 - 已保留 completed Todo 并规范化 pytest 验收命令；全量 20 项测试通过。
 - 2026-07-23 02:19 +08:00 - 第四次 Game of Life 演示在第二次 verifier 通过；独立 pytest/demo 和项目最终检查全部通过，阶段 2 标记为“已完成”。
 - 2026-07-23 02:21 +08:00 - 修复非测试单词包含 `test` 子串时误加 pytest 的问题；最终全量 21 项测试通过。
-- 2026-07-23 03:33 +08:00 - 已按用户要求回滚 Stage 3，恢复阶段 2 完成状态；全量 21 项测试及 CLI、编译、锁文件检查通过。
+- 2026-07-23 02:52 +08:00 - 开始 Stage 3；确认 Tavily 依赖已安装但 `TAVILY_API_KEY` 未配置，真实搜索验收暂不可用。
+- 2026-07-23 03:03 +08:00 - Stage 3 首轮实现完成，聚焦测试和全量测试通过；按 spec 启动阿米娅真实演示。
+- 2026-07-23 03:05 +08:00 - 真实演示在三次 verifier 后退出码 1；确认缺少 Tavily 密钥时模型会臆造来源，未将演示标记通过。
+- 2026-07-23 03:11 +08:00 - 已增加搜索失败、来源门禁和结构化 Todo 回归保护；最终聚焦 20 项、全量 30 项通过，阶段 3 标记为“待补充验收”。
+- 2026-07-23 10:22 +08:00 - 已按用户要求恢复 Stage 3；全量 30 项测试及编译、锁文件检查通过，真实 Tavily 验收仍待配置密钥。
